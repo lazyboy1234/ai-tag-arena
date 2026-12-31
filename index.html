@@ -2,107 +2,99 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>AI Tag Arena: Climb the Training Elo Ladder</title>
-<meta name="description" content="Obstacle tag against trained bots. Vault boxes, slide under bars, cross sky-bridges, and climb from Level 1 to the Final Bot.">
-<meta name="theme-color" content="#070a10">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23080b12'/%3E%3Cpath d='M7 22l7-12 5 6 6-8' fill='none' stroke='%2322d3ee' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24' cy='9' r='3.2' fill='%23ef4444'/%3E%3C/svg%3E">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Parkour Tag | First-person AI challenge</title>
+<link rel="icon" href="data:,">
 <link rel="stylesheet" href="styles.css">
 </head>
-<body data-state="menu" data-ready="false" data-role="runner">
-<canvas id="stage" aria-label="3D tag arena"></canvas>
-<div id="flash" aria-hidden="true"></div>
-<div id="callout" aria-live="polite"></div>
-
-<section id="hud" aria-label="Match">
-  <div class="glass stats">
-    <p class="mono label" id="hud-arena"></p>
-    <p class="versus" id="hud-versus"></p>
-    <p class="time mono"><output id="hud-time">00.00</output><span> / 20 s</span></p>
-    <div class="track"><i id="hud-clock"></i></div>
-    <dl class="mono">
-      <div><dt>Gap</dt><dd id="hud-gap">0.0 m</dd></div>
-      <div class="mine"><dt>Your Training Elo</dt><dd id="hud-elo">1,000</dd></div>
-      <div class="mine"><dt>Move</dt><dd><span class="meter"><i id="hud-move"></i></span></dd></div>
-      <div class="demo"><dt>Tagger speed</dt><dd id="hud-vt">0.0 m/s</dd></div>
-      <div class="demo"><dt>Runner speed</dt><dd id="hud-vr">0.0 m/s</dd></div>
+<body data-screen="menu" data-role="runner">
+<canvas id="stage" aria-label="3D parkour court"></canvas>
+<main id="menu">
+  <section class="panel glass" id="setup">
+    <header class="kicker"><i></i> First person <span>/</span> 20 seconds</header>
+    <h1>Parkour <em>Tag</em></h1>
+    <div class="group modes" id="modes" role="group" aria-label="Role"></div>
+    <p id="objective"></p>
+    <h3>Arena</h3>
+    <div class="group arenas" id="arenas" role="group" aria-label="Arena"></div>
+    <h3>Opponent <span id="cleared"></span></h3>
+    <div id="levels" role="group" aria-label="Level"></div>
+    <button class="primary" id="start" disabled>Loading arena</button>
+    <label class="sensitivity">Sensitivity <input type="range" min="25" max="300" value="100" step="5" id="sens"><output for="sens" id="sensvalue">100%</output></label>
+    <div class="settings">
+      <label class="fov">FOV <input type="range" min="72" max="105" step="1" value="86" id="fov" aria-label="Vertical FOV"><output for="fov" id="fovvalue">86°</output></label>
+      <label>Graphics <select id="graphics"><option value="fps">High FPS</option><option value="crisp">Crisp</option></select></label>
+    </div>
+  </section>
+  <aside id="preview">
+    <div class="preview-info">
+      <p class="kicker"><i></i> Live court <span>/</span> <b id="size"></b></p>
+      <h2 id="court"></h2>
+      <div class="legend"><span>Escape</span><span>Pursuit</span><span>Intercept</span></div>
+    </div>
+    <section class="data glass" aria-live="polite">
+      <div><h3 id="intel"></h3><p id="explain"></p></div>
+      <div id="progress-box"><b id="tally"></b><small id="tally-label"></small></div>
+    </section>
+  </aside>
+</main>
+<aside id="hud" aria-label="Live round">
+  <section class="glass scoreboard">
+    <header><b id="badge"></b><span id="role"></span></header>
+    <div class="time"><output id="clock">00.00</output><small> / 20s</small></div>
+    <div class="track"><i id="progress"></i></div>
+    <dl>
+      <div><dt>Path</dt><dd id="path"></dd></div>
+      <div><dt>Gap</dt><dd id="gap"></dd></div>
+      <div><dt>Tier</dt><dd id="tier"></dd></div>
+      <div><dt>Move</dt><dd id="move"></dd></div>
     </dl>
+  </section>
+  <div class="view"><span id="perf"><b id="fps">·· FPS</b><span id="ms"></span></span><button id="change-view" aria-label="Change camera"><kbd>V</kbd> <span id="camera"></span></button> <button id="pause"><kbd>P</kbd> Pause</button></div>
+  <section id="mapbox" class="glass">
+    <canvas id="minimap" width="480" height="480" aria-label="Live paths and clearance"></canvas>
+    <div class="legend"><span>Escape</span><span>Pursuit</span><span>+0.6s</span></div>
+  </section>
+  <div id="touch">
+    <div id="stick" aria-label="Run"><i></i></div>
+    <span id="swipe">Drag to look</span>
+    <div id="moves">
+      <button data-code="KeyQ">Back</button><button data-code="KeyE">Juke</button>
+      <button data-code="KeyF">Dive</button><button data-code="KeyC">Slide</button>
+      <button data-code="Space">Jump</button>
+    </div>
   </div>
-
-  <div class="glass tools">
-    <label class="switch"><input type="checkbox" id="opt-predict"><i></i><span>Lead vector</span></label>
-    <label class="switch"><input type="checkbox" id="opt-trails"><i></i><span>Trails</span></label>
-    <button type="button" class="link" id="btn-swap"></button>
-    <button type="button" class="link" id="btn-menu">Menu <kbd>Esc</kbd></button>
-  </div>
-
-  <p class="mono proof hud-proof">Real Trained Weights · 60 Hz WASM Physics · 21,504-Bout Training Elo</p>
-  <p class="prompt mono" id="prompt"></p>
-  <div class="glass keys mono">
-    <span><kbd>W A S D</kbd> Run</span>
-    <span><kbd>Space</kbd> Vault</span>
-    <span><kbd>Shift</kbd> Slide</span>
-    <span><kbd>E</kbd> Juke</span>
-    <span class="only-tagger"><kbd>F</kbd> Dive</span>
+  <div id="reticle"></div>
+  <div id="threat" hidden><svg width="120" height="44" viewBox="0 0 120 44"><path d="M5 39 Q60 -2 115 39 Q60 12 5 39" fill="currentColor"/></svg><b></b></div>
+  <div id="tip"></div>
+  <div id="keys">
+    <span><kbd>WASD</kbd> Run</span><span><kbd>Space</kbd> Jump</span><span><kbd>Shift / C</kbd> Slide</span>
+    <span><kbd>E</kbd> Juke</span><span id="dive"><kbd>F</kbd> Dive</span><span><kbd>Q</kbd> Look back</span>
     <span><kbd>R</kbd> Restart</span>
   </div>
-</section>
-
-<div id="touch-ui">
-  <div id="pad-base" aria-label="Move"><div id="pad-knob"></div></div>
-  <div class="touch-btns">
-    <button type="button" id="t-dive" class="tbtn only-tagger">DIVE</button>
-    <button type="button" id="t-hesi" class="tbtn">JUKE</button>
-    <button type="button" id="t-slide" class="tbtn">SLIDE</button>
-    <button type="button" id="t-vault" class="tbtn">VAULT</button>
-  </div>
-</div>
-
-<main id="menu">
-  <form class="glass panel" id="setup">
-    <p class="mono kicker">AI Tag Arena</p>
-    <h1>Climb the <em>Training Elo</em> ladder</h1>
-    <p class="sub" id="sub"></p>
-    <div class="seg" id="pick-mode" role="radiogroup" aria-label="Mode"></div>
-    <div class="arenas" id="pick-arena" role="radiogroup" aria-label="Arena"></div>
-    <div class="ladder-head mono"><span id="ladder-title"></span><span id="ladder-unit">Training Elo</span></div>
-    <div class="ladder" id="pick-bot" role="radiogroup" aria-label="Bot"></div>
-    <div class="rival" id="rival">
-      <span class="mono">Runner</span><div class="chips" id="pick-runner" role="radiogroup" aria-label="Runner"></div>
+  <span id="lock" hidden>Click to lock · Drag to aim</span>
+</aside>
+<section class="modal" id="paused">
+  <div class="glass panel">
+    <h3>Round paused</h3><h2 id="paused-time"></h2>
+    <p id="pause-info"></p>
+    <label class="sensitivity">Sensitivity <input type="range" min="25" max="300" value="100" step="5" id="sens-pause"><output for="sens-pause" id="sensvalue-pause">100%</output></label>
+    <div class="settings">
+      <label class="fov">FOV <input type="range" min="72" max="105" step="1" value="86" id="fov-pause" aria-label="Vertical FOV"><output for="fov-pause" id="fovvalue-pause">86°</output></label>
+      <label>Graphics <select id="graphics-pause"><option value="fps">High FPS</option><option value="crisp">Crisp</option></select></label>
     </div>
-    <p class="note" id="ladder-note"></p>
-    <div class="actions">
-      <button type="submit" class="primary" id="btn-play">Loading</button>
-      <div class="mycard" id="mycard">
-        <span class="mono">Your Training Elo</span><b class="mono" id="my-elo">1,000</b>
-        <button type="button" class="copy" data-copy>Copy Elo Card</button>
-      </div>
-    </div>
-    <p class="mono proof" id="proof">Real Trained Weights · 60 Hz WASM Physics · 21,504-Bout Training Elo</p>
-  </form>
-</main>
-
-<section id="over" aria-live="polite">
-  <div class="glass result">
-    <p class="mono kicker" id="over-kicker"></p>
-    <h2 id="over-title"></h2>
-    <p class="detail" id="over-detail"></p>
-    <div class="score">
-      <span class="mono">Your Training Elo</span>
-      <b class="mono" id="over-elo">1,000</b>
-      <i class="mono" id="over-delta"></i>
-      <div class="scale" id="over-scale"></div>
-    </div>
-    <button type="button" class="primary" id="btn-next"></button>
-    <div class="actions">
-      <button type="button" class="ghost" id="btn-again"></button>
-      <button type="button" class="ghost" data-copy>Copy Elo Card</button>
-      <button type="button" class="ghost" id="btn-over-menu">Menu</button>
-    </div>
-    <p class="mono proof">Real Trained Weights · 60 Hz WASM Physics · 21,504-Bout Training Elo</p>
+    <button class="primary" id="resume">Resume</button>
+    <div class="buttons"><button id="manual">Restart (R)</button><button id="leave">Menu</button></div>
   </div>
 </section>
-
-<script type="module" src="js/main.js"></script>
+<section class="modal" id="over">
+  <div class="glass panel">
+    <h3 id="end-level"></h3><h2 id="result"></h2>
+    <p id="result-detail"></p>
+    <button id="again" class="primary">Run again <kbd>Space</kbd></button>
+    <div class="buttons"><button id="next">Next Level</button><button id="home">Menu</button></div>
+  </div>
+</section>
+<script type="module" src="js/game.js"></script>
 </body>
 </html>

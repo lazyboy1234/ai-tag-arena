@@ -1,4 +1,4 @@
-// Builds each court from arenas_v2.json. Every solid keeps its physics size and place.
+// Builds each court from the embedded WASM map. Every solid keeps its physics size and place.
 import * as THREE from '../vendor/three.module.min.js';
 import { Builder } from './geometry.js';
 

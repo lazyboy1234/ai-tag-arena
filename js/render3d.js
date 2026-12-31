@@ -110,7 +110,6 @@ export class ArenaRenderer {
       this.rings[role] = ring;
       scene.add(this.athletes[role].group, this.trails[role].mesh, ring);
     }
-    this.lead = this.leadMarker(scene);
     this.sparks = this.sparkPool(scene);
     this.camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.3, 140);
     this.cam = null; this.ground = null; this.clock = 0; this.shake = 0;
@@ -137,18 +136,6 @@ export class ArenaRenderer {
     this.dust = new THREE.Points(geo, new THREE.PointsMaterial({ map: softDot(), color: 0x9cc9ee, size: 0.075, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.dust.frustumCulled = false;
     scene.add(this.dust);
-  }
-
-  leadMarker(scene) {
-    const mat = (opacity) => new THREE.MeshBasicMaterial({ color: 0xff6a83, transparent: true, opacity, depthWrite: false, toneMapped: false, side: THREE.DoubleSide });
-    const line = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.012, 1), mat(0.9));
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.32, 20).rotateX(Math.PI / 2), mat(0.95));
-    const ring = new THREE.Mesh(new THREE.RingGeometry(0.27, 0.335, 40).rotateX(-Math.PI / 2), mat(0.95));
-    const dot = new THREE.Mesh(new THREE.CircleGeometry(0.075, 24).rotateX(-Math.PI / 2), mat(0.95));
-    const group = new THREE.Group(); group.add(line, cone, ring, dot);
-    for (const m of group.children) m.renderOrder = 6;
-    scene.add(group);
-    return { group, line, cone, ring, dot };
   }
 
   sparkPool(scene) {
@@ -215,80 +202,6 @@ export class ArenaRenderer {
   // Call on every new bout so no trail, pose or camera carries across the cut.
   restart() {
     for (const role of ['tagger', 'runner']) { this.athletes[role].rig.reset(); this.trails[role].points.length = 0; }
-    this.cam = null; this.aimLead = null;
-  }
-
-  // Direction from the look point to the camera, unit length.
-  frameCamera(match, t, r, dt, menu) {
-    const half = Math.max(this.arena.halfW, this.arena.halfD);
-    let look, offset, rate = 2.6;
-    if (menu) {
-      const a = 0.62 + Math.sin(this.clock * 0.09) * 0.55, free = (window.innerWidth - Math.max(0, this.inset)) / window.innerHeight;
-      const d = half * (this.portrait ? 3.3 : this.inset > 0 ? 3.5 * Math.max(1, 1.24 / free) : 2.9);
-      look = new THREE.Vector3(0, 0.4, 0);
-      offset = new THREE.Vector3(Math.sin(a) * 0.80, 0.56, Math.cos(a) * 0.80).multiplyScalar(d);
-      rate = 9;
-    } else {
-      const me = match.human === 'tagger' ? t : r, other = me === t ? r : t;
-      const own = match.human ? 0.70 : 0.5;
-      const sep = Math.hypot(t.x - r.x, t.z - r.z);
-      look = new THREE.Vector3(me.x * own + other.x * (1 - own), 0.75 + (me.y * own + other.y * (1 - own)) * 0.75, me.z * own + other.z * (1 - own));
-      // Fixed court heading for players so the controls never rotate; a slow drift for viewers.
-      const a = match.human ? 0 : 0.30 + Math.sin(this.clock * 0.16 + (match.cameraPhase ?? 0)) * 0.34;
-      const lift = match.human ? (this.portrait ? 1.02 : 0.90) : 0.50;
-      const fit = this.portrait ? 1.36 : 1;
-      const d = clamp((match.human ? 13.2 : 9.4) + Math.max(0, sep - 3.2) * (match.human ? 0.62 : 0.98), 9, 25) * fit;
-      offset = new THREE.Vector3(Math.sin(a), lift, Math.cos(a)).normalize().multiplyScalar(d);
-      const lim = half * 0.80;
-      look.x = clamp(look.x, -lim, lim); look.z = clamp(look.z, -lim, lim);
-    }
-    if (!this.cam) this.cam = { look: look.clone(), offset: offset.clone() };
-    const k = 1 - Math.exp(-rate * dt), k2 = 1 - Math.exp(-rate * 0.55 * dt);
-    this.cam.look.lerp(look, menu ? 1 : k); this.cam.offset.lerp(offset, menu ? 1 : k2);
-    this.camera.position.copy(this.cam.look).add(this.cam.offset);
-    this.camera.lookAt(this.cam.look);
-    const away = this.cam.offset.length();
-    this.scene.fog.near = 12 + away; this.scene.fog.far = 48 + away;
-  }
-
-  render(match, view, dt, opts, menu) {
-    if (this.arena !== match.arena) this.setArena(match.arena);
-    if (match.bout !== this.bout) { this.bout = match.bout; this.restart(); }
-    this.clock += dt;
-    const { tagger: t, runner: r } = view;
-    const live = match.frozen ? 0 : dt;
-    this.athletes.tagger.update(t, live, { opp: r, ground: this.ground });
-    this.athletes.runner.update(r, live, { opp: t, ground: this.ground });
-
-    for (const ev of match.fx.splice(0)) this.burst(ev.x, ev.y, ev.z, ev.color, ev.count, ev.power);
-    this.stepSparks(dt);
-    this.dust.rotation.y = this.clock * 0.006;
-
-    for (const [role, a] of [['tagger', t], ['runner', r]]) {
-      const g = this.ground(a.x, a.z, a.y), trail = this.trails[role], ring = this.rings[role];
-      if (!match.frozen) trail.push([a.x, Math.max(a.y, 0) + 0.035, a.z, this.clock]);
-      trail.mesh.visible = opts.trails; trail.draw(this.clock, 1.35, 0.8);
-      ring.position.set(a.x, Math.max(g.h, 0) + 0.022, a.z);
-      ring.rotation.set(-Math.PI / 2 - Math.atan(g.slope), 0, 0);
-      ring.material.opacity = match.human === role ? 0.95 : 0.42;
-      ring.visible = Math.abs(g.h - a.surface) < 0.4;
-    }
-
-    // The aim itself switches in one tick when the runner's speed does; only the drawn marker glides between them.
-    const lead = this.lead, off = { x: view.aim.x - r.x, z: view.aim.z - r.z }, glide = 1 - Math.exp(-live / 0.07);
-    if (!this.aimLead) this.aimLead = { ...off };
-    this.aimLead.x += (off.x - this.aimLead.x) * glide; this.aimLead.z += (off.z - this.aimLead.z) * glide;
-    const aim = { x: r.x + this.aimLead.x, z: r.z + this.aimLead.z };
-    lead.group.visible = opts.predict && !match.finished && !menu;
-    if (lead.group.visible) {
-      const y1 = this.ground(aim.x, aim.z, r.y).h + 0.05, from = new THREE.Vector3(t.x, t.y + 0.10, t.z), to = new THREE.Vector3(aim.x, y1, aim.z);
-      const span = from.distanceTo(to), dir = to.clone().sub(from).normalize();
-      from.addScaledVector(dir, Math.min(0.55, span * 0.3)); to.addScaledVector(dir, -Math.min(0.5, span * 0.3));
-      lead.line.position.copy(from).lerp(to, 0.5); lead.line.scale.z = Math.max(0.01, from.distanceTo(to));
-      lead.line.lookAt(to); lead.cone.position.copy(to); lead.cone.lookAt(to.clone().add(dir));
-      lead.ring.position.set(aim.x, y1, aim.z); lead.dot.position.copy(lead.ring.position);
-    }
-    this.frameCamera(match, t, r, dt, menu);
-    this.renderer.render(this.scene, this.camera);
+    for (const particle of this.sparks.live) particle.life = 0;
   }
 }

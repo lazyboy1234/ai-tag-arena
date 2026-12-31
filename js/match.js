@@ -1,5 +1,5 @@
 // One bout: the compiled 60 Hz simulation plus everything the page needs to draw it.
-import { environment } from '../weights/browser.mjs';
+import { environment } from '../weights/browser_v3.mjs';
 
 export const HZ = 60, LIMIT = 1200;
 const RUNNER = 32, TICK = 64, RESULT = 65, DISTANCE = 66;
@@ -102,9 +102,6 @@ export class Match {
 
   view(alpha) {
     const tagger = this.actor(0, alpha), runner = this.actor(RUNNER, alpha);
-    const blind = this.tagger === 'NAIVE' || this.tagger === 'L5_NOVEL';
-    // The same aim point the trained tagger steers by.
-    const lead = blind ? 0 : Math.min(0.6, this.distance * 0.76 / 7.5);
-    return { tagger, runner, aim: { x: runner.x + runner.vx * lead, z: runner.z + runner.vz * lead } };
+    return { tagger, runner };
   }
 }
