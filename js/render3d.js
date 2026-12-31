@@ -61,6 +61,59 @@ function makeRobotMesh(role, isPlayer) {
   return { group: g, bodyPivot, armL, armR, legL, legR, ring, matBody, matDark, matVisor };
 }
 
+// Flat ribbon on the ground that fades toward its tail.
+class Ribbon {
+  constructor(max, width) {
+    this.max = max; this.half = width / 2;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(max * 6), 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(max * 8), 4));
+    const index = [];
+    for (let i = 0; i < max - 1; i++) { const k = i * 2; index.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+    geo.setIndex(index);
+    this.mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+      vertexColors: true, transparent: true, side: THREE.DoubleSide, depthWrite: false, toneMapped: false,
+    }));
+    this.mesh.frustumCulled = false;
+    this.color = new THREE.Color();
+  }
+
+  set(points, hex, alpha) {
+    const { position, color } = this.mesh.geometry.attributes;
+    const n = Math.min(points.length, this.max);
+    const c = this.color.set(hex);
+    let nx = 0, nz = 1;
+    for (let i = 0; i < n; i++) {
+      const p = points[i], a = points[Math.max(0, i - 1)], b = points[Math.min(n - 1, i + 1)];
+      const dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz);
+      if (l > 1e-4) { nx = -dz / l; nz = dx / l; }
+      const t = n > 1 ? i / (n - 1) : 1, w = this.half * (0.35 + 0.65 * t);
+      position.setXYZ(i * 2, p.x + nx * w, p.y, p.z + nz * w);
+      position.setXYZ(i * 2 + 1, p.x - nx * w, p.y, p.z - nz * w);
+      color.setXYZW(i * 2, c.r, c.g, c.b, alpha * t * t);
+      color.setXYZW(i * 2 + 1, c.r, c.g, c.b, alpha * t * t);
+    }
+    this.mesh.geometry.setDrawRange(0, Math.max(0, n - 1) * 6);
+    position.needsUpdate = color.needsUpdate = true;
+  }
+}
+
+const POSE_KEYS = ['bodyPivot', 'armL', 'armR', 'legL', 'legR'];
+function easePose(rec, ease) {
+  POSE_KEYS.forEach((key, i) => {
+    const o = rec[key];
+    const was = rec.shown?.[i];
+    if (was) {
+      o.rotation.set(...['x', 'y', 'z'].map((k, j) => was[j] + (o.rotation[k] - was[j]) * ease));
+      o.position.y = was[3] + (o.position.y - was[3]) * ease;
+    }
+  });
+  rec.shown = POSE_KEYS.map((key) => {
+    const { rotation: q, position } = rec[key];
+    return [q.x, q.y, q.z, position.y];
+  });
+}
+
 export class ArenaRenderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -114,6 +167,8 @@ export class ArenaRenderer {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.camera.aspect = w / Math.max(1, h);
+    this.portrait = this.camera.aspect < 0.8;
+    this.camera.fov = this.portrait ? 58 : 44;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
   }
@@ -264,7 +319,7 @@ export class ArenaRenderer {
       if (!liveIds.has(id)) { this.fxGroup.remove(obj.line, obj.dot); this.predLines.delete(id); }
     }
     for (const [id, line] of this.trails) {
-      if (!liveIds.has(id)) { this.fxGroup.remove(line); this.trails.delete(id); }
+      if (!liveIds.has(id)) { this.fxGroup.remove(line.mesh); this.trails.delete(id); }
     }
 
     for (const a of match.agents) {
@@ -296,6 +351,13 @@ export class ArenaRenderer {
         rec.bodyPivot.rotation.set(1.22, 0, 0);
         rec.armL.rotation.x = -2.4; rec.armR.rotation.x = -2.6;
         rec.legL.rotation.x = 0.35; rec.legR.rotation.x = -0.2;
+      } else if (a.diveRecT > 0) {
+        // Belly down after a missed dive, then push back up.
+        const down = Math.min(1, a.diveRecT / 0.24);
+        rec.bodyPivot.position.y = -0.62 * down;
+        rec.bodyPivot.rotation.set(0.3 + 1.15 * down, 0, 0);
+        rec.armL.rotation.x = -0.9 - 0.8 * down; rec.armR.rotation.x = -0.9 - 0.6 * down;
+        rec.legL.rotation.x = 0.1; rec.legR.rotation.x = -0.6 * (1 - down);
       } else if (a.slideT > 0) {
         rec.bodyPivot.position.y = -0.64;
         rec.bodyPivot.rotation.set(-1.12, 0, 0.25);
@@ -306,6 +368,11 @@ export class ArenaRenderer {
         rec.bodyPivot.rotation.set(0.55, 0, 0.55);
         rec.legL.rotation.x = -1.1; rec.legR.rotation.x = -0.85;
         rec.armL.rotation.x = -1.35; rec.armR.rotation.x = 0.5;
+      } else if (a.pose === 3) {
+        rec.bodyPivot.position.y = 0;
+        rec.bodyPivot.rotation.set(0.2, 0, 0);
+        rec.legL.rotation.x = -1.0; rec.legR.rotation.x = 0.5;
+        rec.armL.rotation.x = 0.7; rec.armR.rotation.x = -1.3;
       } else if (a.hesiPhase === 1) {
         // Low explosive basketball/WCT shoulder drop feint!
         rec.bodyPivot.position.y = -0.24;
@@ -323,6 +390,7 @@ export class ArenaRenderer {
         rec.armL.rotation.x = -sw * 0.9 * (1 - reach) - 1.45 * reach;
         rec.armR.rotation.x = sw * 0.9 * (1 - reach) - 1.45 * reach;
       }
+      easePose(rec, 0.38);
     }
   }
 
@@ -345,15 +413,16 @@ export class ArenaRenderer {
       if (p.life <= 0) { this.fxGroup.remove(p.mesh); this.particles.splice(i, 1); }
     }
 
-    // AI Prediction vectors + target rings
+    // Lead vectors (viewer telemetry) + target rings
     for (const a of match.agents) {
       const showPred = opts.predict && a.role === 'tagger';
       let obj = this.predLines.get(a.id);
       if (showPred) {
         if (!obj) {
-          const geo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
-          const mat = new THREE.LineBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.72 });
-          const line = new THREE.Line(geo, mat);
+          const line = new THREE.Mesh(
+            new THREE.BoxGeometry(0.05, 0.02, 1),
+            new THREE.MeshBasicMaterial({ color: 0xff5a76, transparent: true, opacity: 0.85, toneMapped: false })
+          );
           const dot = new THREE.Mesh(
             new THREE.RingGeometry(0.24, 0.34, 18),
             new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
@@ -363,10 +432,10 @@ export class ArenaRenderer {
           obj = { line, dot };
           this.predLines.set(a.id, obj);
         }
-        const pos = obj.line.geometry.attributes.position;
-        pos.setXYZ(0, a.x, a.y + 0.45, a.z);
-        pos.setXYZ(1, a.predX, 0.12, a.predZ);
-        pos.needsUpdate = true;
+        const from = new THREE.Vector3(a.x, a.y + 0.45, a.z), to = new THREE.Vector3(a.predX, 0.12, a.predZ);
+        obj.line.position.copy(from).lerp(to, 0.5);
+        obj.line.scale.z = Math.max(0.01, from.distanceTo(to));
+        obj.line.lookAt(to);
         obj.dot.position.set(a.predX, 0.05, a.predZ);
         obj.line.visible = true; obj.dot.visible = true;
       } else if (obj) {
@@ -376,22 +445,15 @@ export class ArenaRenderer {
       // Trails
       let tr = this.trails.get(a.id);
       if (opts.trails && a.trail.length > 2) {
-        const pts = a.trail.map((p) => new THREE.Vector3(p.x, p.y, p.z));
         if (!tr) {
-          tr = new THREE.Line(
-            new THREE.BufferGeometry().setFromPoints(pts),
-            new THREE.LineBasicMaterial({ color: a.role === 'tagger' ? 0xf43f5e : 0x22d3ee, transparent: true, opacity: 0.55 })
-          );
-          this.fxGroup.add(tr);
+          tr = new Ribbon(40, 0.2);
+          this.fxGroup.add(tr.mesh);
           this.trails.set(a.id, tr);
-        } else {
-          tr.geometry.dispose();
-          tr.geometry = new THREE.BufferGeometry().setFromPoints(pts);
-          tr.material.color.setHex(a.role === 'tagger' ? 0xf43f5e : 0x22d3ee);
-          tr.visible = true;
         }
+        tr.set(a.trail, a.role === 'tagger' ? 0xff4d6d : 0x22d3ee, 0.7);
+        tr.mesh.visible = true;
       } else if (tr) {
-        tr.visible = false;
+        tr.mesh.visible = false;
       }
     }
 
@@ -404,13 +466,20 @@ export class ArenaRenderer {
     } else {
       const p = match.player;
       const near = match.nearestOpponent(p);
-      const focusX = near ? p.x * 0.72 + near.x * 0.28 : p.x;
-      const focusZ = near ? p.z * 0.72 + near.z * 0.28 : p.z;
+      // A player steers from their own body; a demo is watched, so it frames both agents.
+      const own = p.isPlayer ? (this.portrait ? 0.62 : 0.72) : 0.52;
+      const focusX = near ? p.x * own + near.x * (1 - own) : p.x;
+      const focusZ = near ? p.z * own + near.z * (1 - own) : p.z;
       const sep = near ? Math.hypot(p.x - near.x, p.z - near.z) : 5;
-      const lift = Math.min(14.5, Math.max(8.8, 7.6 + sep * 0.45));
+      const wide = this.portrait && near ? Math.min(7, Math.abs(p.x - near.x) * 1.1) : 0;
+      const lift = Math.min(14.5, Math.max(8.8, 7.6 + sep * 0.45) + wide);
       const back = lift * 0.86;
-      const wantPos = new THREE.Vector3(focusX * 0.85, lift, focusZ * 0.85 + back);
-      const wantLook = new THREE.Vector3(focusX, 0.75 + p.y * 0.4, focusZ);
+      // Hold the frame over the court when a chase runs along the boundary.
+      const hold = (v, m) => Math.max(-m, Math.min(m, v));
+      const lookX = hold(focusX, match.arena.halfW * (this.portrait ? 0.85 : 0.5));
+      const lookZ = hold(focusZ, match.arena.halfD * 0.5);
+      const wantPos = new THREE.Vector3(lookX * 0.85, lift, lookZ * 0.85 + back);
+      const wantLook = new THREE.Vector3(lookX, 0.75 + p.y * 0.4, lookZ);
       this.camPos.lerp(wantPos, 0.085);
       this.camLook.lerp(wantLook, 0.12);
       this.camera.position.copy(this.camPos);

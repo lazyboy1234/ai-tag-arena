@@ -1,7 +1,8 @@
+// Hand-coded bonus modes (2v1, 3v1, tag-back). 1v1 runs in neural.js on trained policies.
 // 60 Hz Obstacle Tag Physics: true turning inertia, hesi/ankle-breaker cuts,
 // box speed-vaults, underbar slides, dive-tags, predictive AI interceptors & pincer packs.
 
-import { ARENAS, supportHeightAt, resolveArenaCollisions, findVaultableAhead, findUnderbarAhead, segmentHitsSolid } from './arenas.js';
+import { COURTS, supportHeightAt, resolveArenaCollisions, findVaultableAhead, findUnderbarAhead, segmentHitsSolid } from './arenas.js';
 
 export const FPS = 60;
 const DT = 1 / FPS;
@@ -50,7 +51,7 @@ export class TagMatch {
   }
 
   configure(arenaId, modeId, brainId, demo = false) {
-    this.arenaId = ARENAS[arenaId] ? arenaId : 'quad';
+    this.arenaId = COURTS[arenaId] ? arenaId : 'quad';
     this.modeId = modeId;
     this.brainId = brainId;
     this.demo = demo;
@@ -58,7 +59,7 @@ export class TagMatch {
   }
 
   reset() {
-    this.arena = ARENAS[this.arenaId];
+    this.arena = COURTS[this.arenaId];
     this.time = 0;
     this.maxTime = this.modeId === 'playground_tag' ? 45.0 : 20.0;
     this.finished = false;

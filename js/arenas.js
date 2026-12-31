@@ -108,6 +108,12 @@ export const ARENAS = {
   },
 };
 
+// Same court and spawns with the obstacles removed, as used in the lab's flat-court control.
+export const COURTS = {
+  ...ARENAS,
+  empty: { ...ARENAS.quad, id: 'empty', name: 'Empty Court', note: 'Same 12m court, nothing to hide behind.', obstacles: [] },
+};
+
 export function rampHeightAt(obs, x, z) {
   const hw = obs.w * 0.5, hd = obs.d * 0.5;
   if (x < obs.x - hw || x > obs.x + hw || z < obs.z - hd || z > obs.z + hd) return null;
