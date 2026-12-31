@@ -109,7 +109,7 @@ body[data-role="watch"] .mine, body:not([data-role="watch"]) .demo { display: no
 .switch input:checked + i::after { transform: translateX(15px); }
 .link { padding: 10px 12px; border-radius: 11px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.07); font-size: 14px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
 .link kbd { font-size: 11px; }
-.hud-proof { position: absolute; right: 26px; bottom: 24px; font-size: 13px; color: #c3d2e5; text-shadow: 0 1px 6px #000; }
+.hud-proof { position: absolute; right: 24px; bottom: 20px; padding: 9px 14px; border-radius: 11px; background: rgba(8,13,22,0.82); font-size: 13px; color: #d5e1f0; }
 .keys { position: absolute; left: 24px; bottom: 20px; padding: 10px 16px; display: flex; gap: 18px; font-size: 13px; border-radius: 13px; }
 body[data-role="watch"] .keys, body.touch .keys { display: none; }
 body:not([data-role="tagger"]) .only-tagger { display: none; }
@@ -194,19 +194,22 @@ body.touch[data-state="play"]:not([data-role="watch"]) #touch-ui { display: flex
   .tools .switch:has(input:checked) { color: #fff; border-color: var(--cyan); }
   .tools .link { height: 36px; padding: 0 12px; font-size: 12.5px; background: rgba(10,15,24,0.8); justify-content: center; white-space: nowrap; }
   .link kbd { display: none; }
-  .hud-proof { left: 12px; right: 12px; top: 192px; bottom: auto; font-size: 10.5px; text-align: center; }
+  .hud-proof { left: 12px; right: 12px; top: 192px; bottom: auto; width: fit-content; margin-inline: auto; padding: 5px 11px; font-size: 10.5px; text-align: center; }
   .hud-proof::before { margin-right: 6px; }
   .keys { display: none; }
-  #callout { top: 232px; font-size: 18px; padding: 9px 20px; }
+  #callout { top: 246px; font-size: 18px; padding: 9px 20px; }
   .result { padding: 22px 16px; }
   .result h2 { font-size: 52px; }
 }
 @media (max-height: 520px) and (min-width: 560px) {
   .stats { top: 8px; left: 8px; width: 300px; padding: 9px 14px; } .time { font-size: 28px; } .track { margin: 6px 0; } .versus { margin: 0 0 2px; font-size: 14px; }
   .stats dd { font-size: 14px; } .tools { top: 8px; right: 8px; padding: 8px; gap: 6px; } .link { padding: 6px 10px; font-size: 12px; } .switch { font-size: 12px; }
-  .hud-proof { left: 50%; right: auto; bottom: 6px; transform: translateX(-50%); font-size: 10px; white-space: nowrap; } .keys { display: none; } #callout { top: 8px; }
+  .hud-proof { left: 50%; right: auto; bottom: 6px; transform: translateX(-50%); padding: 3px 9px; font-size: 10px; white-space: nowrap; } .keys { display: none; } #callout { top: 8px; }
   #pad-base { width: 112px; height: 112px; } #pad-knob { left: 29px; top: 29px; } .tbtn { width: 60px; height: 60px; font-size: 11px; } .touch-btns { grid-template-columns: 60px 60px; }
 }
 @media (min-width: 701px) and (max-width: 1400px), (max-height: 740px) { body[data-state="over"] .stats, body[data-state="over"] .tools { visibility: hidden; } }
 @media (min-width: 701px) and (max-width: 1100px) and (min-height: 521px) { #callout { top: 250px; } }
 @media (prefers-reduced-motion: reduce) { #flash { display: none; } }
+@media (min-width: 701px) and (max-width: 1200px) and (min-height: 521px) { .hud-proof { bottom: 72px; } }
+@media (min-width: 701px) and (min-height: 521px) { body.touch .hud-proof { left: 24px; top: 256px; right: auto; bottom: auto; } }
+@media (min-width: 701px) and (max-width: 1100px) and (min-height: 521px) { body.touch #callout { top: 308px; } }

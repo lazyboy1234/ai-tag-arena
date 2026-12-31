@@ -20,7 +20,7 @@ const ARENAS = [
 // Completed 60 Hz training decisions behind each saved head.
 const TRAINED = {
   L0: 'No training', NAIVE: 'No training', L1: '5M decisions', L2: '25M decisions', L3: '75M decisions',
-  L4: '140M decisions', L5_FINAL: '200M decisions', L6_PARK: '+85M on Rooftop',
+  L4: '140M decisions', L5_FINAL: '200M decisions', L6_PARK: '+70M on Rooftop',
 };
 const RUNNER_NOTE = { NAIVE: '', L0: 'No training' };
 const SUB = {

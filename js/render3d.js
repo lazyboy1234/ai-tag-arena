@@ -215,7 +215,7 @@ export class ArenaRenderer {
   // Call on every new bout so no trail, pose or camera carries across the cut.
   restart() {
     for (const role of ['tagger', 'runner']) { this.athletes[role].rig.reset(); this.trails[role].points.length = 0; }
-    this.cam = null;
+    this.cam = null; this.aimLead = null;
   }
 
   // Direction from the look point to the camera, unit length.
@@ -274,7 +274,11 @@ export class ArenaRenderer {
       ring.visible = Math.abs(g.h - a.surface) < 0.4;
     }
 
-    const lead = this.lead, aim = view.aim;
+    // The aim itself switches in one tick when the runner's speed does; only the drawn marker glides between them.
+    const lead = this.lead, off = { x: view.aim.x - r.x, z: view.aim.z - r.z }, glide = 1 - Math.exp(-live / 0.07);
+    if (!this.aimLead) this.aimLead = { ...off };
+    this.aimLead.x += (off.x - this.aimLead.x) * glide; this.aimLead.z += (off.z - this.aimLead.z) * glide;
+    const aim = { x: r.x + this.aimLead.x, z: r.z + this.aimLead.z };
     lead.group.visible = opts.predict && !match.finished && !menu;
     if (lead.group.visible) {
       const y1 = this.ground(aim.x, aim.z, r.y).h + 0.05, from = new THREE.Vector3(t.x, t.y + 0.10, t.z), to = new THREE.Vector3(aim.x, y1, aim.z);
