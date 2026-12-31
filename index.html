@@ -2,93 +2,104 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<title>Can You Juke an AI Tagger?</title>
-<meta name="description" content="Obstacle tag against neural networks that learned by playing each other. Run, vault boxes, slide under bars, and juke the tagger for 20 seconds.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AI Tag Arena: Climb the Training Elo Ladder</title>
+<meta name="description" content="Obstacle tag against trained bots. Vault boxes, slide under bars, cross sky-bridges, and climb from Level 1 to the Final Bot.">
 <meta name="theme-color" content="#070a10">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23080b12'/%3E%3Cpath d='M7 22l7-12 5 6 6-8' fill='none' stroke='%2322d3ee' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='24' cy='9' r='3.2' fill='%23ef4444'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
-<body data-state="menu" data-ready="false" data-demo="false">
-<canvas id="stage" aria-label="3D Obstacle Tag Arena"></canvas>
+<body data-state="menu" data-ready="false" data-role="runner">
+<canvas id="stage" aria-label="3D tag arena"></canvas>
 <div id="flash" aria-hidden="true"></div>
 <div id="callout" aria-live="polite"></div>
 
-<section id="hud" aria-label="Match HUD">
+<section id="hud" aria-label="Match">
   <div class="glass stats">
-    <p class="mono label" id="hud-mode">WCT Quad Arena</p>
-    <p class="time mono"><output id="hud-time">00.00</output><span id="hud-max"> / 20.0s</span></p>
+    <p class="mono label" id="hud-arena"></p>
+    <p class="versus" id="hud-versus"></p>
+    <p class="time mono"><output id="hud-time">00.00</output><span> / 20 s</span></p>
+    <div class="track"><i id="hud-clock"></i></div>
     <dl class="mono">
-      <div><dt>Jukes</dt><dd id="hud-jukes">0</dd></div>
-      <div><dt>Moves</dt><dd id="hud-moves">0</dd></div>
-      <div><dt>Best</dt><dd id="hud-best">0.0s</dd></div>
+      <div><dt>Gap</dt><dd id="hud-gap">0.0 m</dd></div>
+      <div class="mine"><dt>Your Training Elo</dt><dd id="hud-elo">1,000</dd></div>
+      <div class="mine"><dt>Move</dt><dd><span class="meter"><i id="hud-move"></i></span></dd></div>
+      <div class="demo"><dt>Tagger speed</dt><dd id="hud-vt">0.0 m/s</dd></div>
+      <div class="demo"><dt>Runner speed</dt><dd id="hud-vr">0.0 m/s</dd></div>
     </dl>
-    <div class="meters">
-      <div class="meter"><span>HESI</span><i id="bar-hesi"></i></div>
-      <div class="meter"><span>SLIDE</span><i id="bar-slide"></i></div>
-    </div>
   </div>
 
   <div class="glass tools">
-    <p class="mono badge weights-badge">LOADING TRAINED WEIGHTS</p>
-    <label class="switch"><input type="checkbox" id="opt-predict" checked><i></i><span>Show Lead Vector</span></label>
-    <label class="switch"><input type="checkbox" id="opt-trails" checked><i></i><span>Show Juke Trails</span></label>
-    <button type="button" class="link" id="btn-demo-toggle">Switch Demo / Play</button>
-    <button type="button" class="link" id="btn-menu">Arena Menu <kbd>Esc</kbd></button>
+    <label class="switch"><input type="checkbox" id="opt-predict"><i></i><span>Lead vector</span></label>
+    <label class="switch"><input type="checkbox" id="opt-trails"><i></i><span>Trails</span></label>
+    <button type="button" class="link" id="btn-swap"></button>
+    <button type="button" class="link" id="btn-menu">Menu <kbd>Esc</kbd></button>
   </div>
 
-  <div class="glass controls-bar mono" id="controls-bar">
-    <span><kbd>WASD</kbd> Run</span>
-    <span><kbd>Space</kbd> Vault / Jump</span>
-    <span><kbd>Shift</kbd> / <kbd>C</kbd> Slide Under</span>
-    <span><kbd>E</kbd> / <kbd>Right-Click</kbd> Hesi Juke</span>
-    <span><kbd>R</kbd> Reset</span>
+  <p class="mono proof hud-proof">Real Trained Weights · 60 Hz WASM Physics · 21,504-Bout Training Elo</p>
+  <p class="prompt mono" id="prompt"></p>
+  <div class="glass keys mono">
+    <span><kbd>W A S D</kbd> Run</span>
+    <span><kbd>Space</kbd> Vault</span>
+    <span><kbd>Shift</kbd> Slide</span>
+    <span><kbd>E</kbd> Juke</span>
+    <span class="only-tagger"><kbd>F</kbd> Dive</span>
+    <span><kbd>R</kbd> Restart</span>
   </div>
 </section>
 
-<div id="touch-ui" aria-hidden="true">
-  <div id="pad-base"><div id="pad-knob"></div></div>
+<div id="touch-ui">
+  <div id="pad-base" aria-label="Move"><div id="pad-knob"></div></div>
   <div class="touch-btns">
-    <button type="button" id="t-hesi" class="tbtn accent">HESI</button>
-    <button type="button" id="t-vault" class="tbtn">VAULT</button>
+    <button type="button" id="t-dive" class="tbtn only-tagger">DIVE</button>
+    <button type="button" id="t-hesi" class="tbtn">JUKE</button>
     <button type="button" id="t-slide" class="tbtn">SLIDE</button>
+    <button type="button" id="t-vault" class="tbtn">VAULT</button>
   </div>
 </div>
 
 <main id="menu">
   <form class="glass panel" id="setup">
-    <p class="mono badge weights-badge">LOADING TRAINED WEIGHTS</p>
-    <h1>Can you <em>juke</em> the AI tagger?</h1>
-    <p class="sub">Stay untagged for 20 seconds. These taggers learned by chasing other networks, and they run in your browser on the same physics they trained in.</p>
-    <fieldset>
-      <legend class="mono">Arena</legend>
-      <div class="cards three" id="pick-arena"></div>
-    </fieldset>
-    <fieldset>
-      <legend class="mono">Match Mode</legend>
-      <div class="cards four" id="pick-mode"></div>
-    </fieldset>
-    <fieldset>
-      <legend class="mono">Tagger</legend>
-      <div class="cards taggers" id="pick-brain"></div>
-    </fieldset>
-    <div class="actions">
-      <button type="submit" class="primary">Play Now <kbd>Enter</kbd></button>
-      <button type="button" class="ghost" id="btn-watch">Watch AI vs AI</button>
+    <p class="mono kicker">AI Tag Arena</p>
+    <h1>Climb the <em>Training Elo</em> ladder</h1>
+    <p class="sub" id="sub"></p>
+    <div class="seg" id="pick-mode" role="radiogroup" aria-label="Mode"></div>
+    <div class="arenas" id="pick-arena" role="radiogroup" aria-label="Arena"></div>
+    <div class="ladder-head mono"><span id="ladder-title"></span><span id="ladder-unit">Training Elo</span></div>
+    <div class="ladder" id="pick-bot" role="radiogroup" aria-label="Bot"></div>
+    <div class="rival" id="rival">
+      <span class="mono">Runner</span><div class="chips" id="pick-runner" role="radiogroup" aria-label="Runner"></div>
     </div>
+    <p class="note" id="ladder-note"></p>
+    <div class="actions">
+      <button type="submit" class="primary" id="btn-play">Loading</button>
+      <div class="mycard" id="mycard">
+        <span class="mono">Your Training Elo</span><b class="mono" id="my-elo">1,000</b>
+        <button type="button" class="copy" data-copy>Copy Elo Card</button>
+      </div>
+    </div>
+    <p class="mono proof" id="proof">Real Trained Weights · 60 Hz WASM Physics · 21,504-Bout Training Elo</p>
   </form>
 </main>
 
 <section id="over" aria-live="polite">
   <div class="glass result">
-    <p class="mono label" id="over-kicker">ROUND OVER</p>
-    <h2 id="over-title">TAGGED</h2>
-    <p class="final mono" id="over-time">00.00 s</p>
+    <p class="mono kicker" id="over-kicker"></p>
+    <h2 id="over-title"></h2>
     <p class="detail" id="over-detail"></p>
-    <div class="actions">
-      <button type="button" class="primary" id="btn-again">Run It Back <kbd>Space</kbd></button>
-      <button type="button" class="ghost" id="btn-over-menu">Change Arena</button>
+    <div class="score">
+      <span class="mono">Your Training Elo</span>
+      <b class="mono" id="over-elo">1,000</b>
+      <i class="mono" id="over-delta"></i>
+      <div class="scale" id="over-scale"></div>
     </div>
+    <button type="button" class="primary" id="btn-next"></button>
+    <div class="actions">
+      <button type="button" class="ghost" id="btn-again"></button>
+      <button type="button" class="ghost" data-copy>Copy Elo Card</button>
+      <button type="button" class="ghost" id="btn-over-menu">Menu</button>
+    </div>
+    <p class="mono proof">Real Trained Weights · 60 Hz WASM Physics · 21,504-Bout Training Elo</p>
   </div>
 </section>
 
