@@ -339,7 +339,10 @@ export class ArenaRenderer {
 
       rec.group.position.set(a.x, a.y, a.z);
       // yaw in sim is atan2(vz, vx); Three.js +Z forward corresponds to rotation.y = PI/2 - yaw
-      rec.group.rotation.y = Math.PI * 0.5 - a.yaw;
+      // Ease the drawn facing so a hard cut never flips the body in one frame.
+      const face = Math.PI * 0.5 - a.yaw, off = face - (rec.face ?? face);
+      rec.face = face - Math.atan2(Math.sin(off), Math.cos(off)) * 0.62;
+      rec.group.rotation.y = rec.face;
 
       const spd = Math.hypot(a.vx, a.vz);
       const run = Math.min(1, spd / 6.5);
