@@ -4,7 +4,6 @@ const LEVELS = [
   { id: 'L4', name: 'Level 4' }, { id: 'L5_FINAL', name: 'Final Bot' },
 ];
 export const START = 1000, K = 32;
-const CONTEXT = { mega_chase: null, rooftop_park: 'rooftop', pro_compound: 'pro', empty_24m: 'empty' };
 
 export const commas = (v) => Math.round(v).toLocaleString('en-US');
 export const expected = (me, foe) => 1 / (1 + 10 ** ((foe - me) / 400));
@@ -28,7 +27,7 @@ export class Ladder {
 
   // Rating used for the visitor's update: the arena's own measurement when one exists.
   opponent(id, arena, side) {
-    const measured = side === 'tagger' && this.table.contexts?.[CONTEXT[arena]]?.[id];
+    const measured = side === 'tagger' && this.table.contexts?.[arena]?.[id];
     return Number.isFinite(measured) ? measured : this.rating(id, side);
   }
 
