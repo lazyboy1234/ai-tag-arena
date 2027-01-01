@@ -121,7 +121,8 @@ for(const suffix of settings) {
 }
 displaySettings();
 
-// Fetch only the chosen court. Ignore stale completions if the selection changes.
+// Fetch only the chosen court and keep only that one. Ignore stale completions
+// if the selection changes.
 const loading=new Map();
 let weights;
 async function loadCourt(id) {
@@ -140,10 +141,11 @@ async function preview() {
     if(!loading.has(id))loading.set(id,loadCourt(id));
     try {await loading.get(id);}
     catch {
-      loading.delete(id);
       if(id===arena())show('objective','Court unavailable. Select the arena to retry.');
       return;
-    }
+    } finally {loading.delete(id);}
+    for(const other of Object.keys(matches))
+      if(other!==arena()){delete matches[other];delete planners[other];}
   }
   if(id!==arena() || state.screen!=='menu')return;
   prepare(true);
@@ -432,6 +434,18 @@ function resize() {
   court?.setInset(state.screen==='menu' && innerWidth>760 && innerHeight>620?$('setup').getBoundingClientRect().right:0);
 }
 addEventListener('resize',()=>{resize();displaySettings();});
+function openCourt() {
+  court=new Court(stage);
+  if(crisp)court.setGraphics(true);
+  displaySettings();
+}
+// The page keeps no spare copy of meshes or pictures, so a lost GPU context
+// rebuilds the court. The round itself lives in WASM and carries on.
+stage.addEventListener('webglcontextrestored',()=>{
+  court.renderer.dispose();
+  openCourt();resize();
+  if(match && state.screen!=='menu')court.draw(match,shot.renderView,0,shot,false);
+});
 try {
   const response=await fetch(new URL('../weights/browser_weights_v3.json',import.meta.url));
   if(!response.ok)throw new Error('Could not load the trained agents.');
@@ -439,9 +453,9 @@ try {
   if(weights.version!==3 || weights.synthetic!==false ||
      levels.some(([key,,n])=>weights.policies[key]?.visible!==n))
     throw new Error('Incompatible training data.');
-  court=new Court(stage);
-  if(crisp)court.setGraphics(true);
-  displaySettings();
+  for(const key of Object.keys(weights.policies))
+    if(!levels.some(([id])=>id===key))delete weights.policies[key];
+  openCourt();
   menuText();
   await preview();
   window.__parkour={state,matches,get match(){return match;},get shot(){return shot;},get court(){return court;}};

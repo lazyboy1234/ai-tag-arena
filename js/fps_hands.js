@@ -10,24 +10,15 @@ const CURL=[.57,1.04,.65], THUMB=[.03,.62,.37];
 
 function handModel(batch,bones,side) {
   function part(build) {
-    const group=new T.Bone(), b=new Builder(), index=bones.push(group)-1;
+    // Each rigid part uses one bone. Left wrist is reflected, so reverse
+    // its winding here (the batched mesh itself has positive determinant).
+    const group=new T.Bone(), b=batch;
+    b.bone=bones.push(group)-1;b.flip=side<0;
     const shell=(mat,stations,color=0xffffff,power=.76)=>
       b.loft(mat,stations,{axis:'z',color,power,seg:18,sub:3});
     const pad=(mat,x,y,z,w,h,d,color=0xffffff)=>
       b.box(mat,w,h,d,{matrix:matrix(x,y,z),color,bevel:Math.min(.004,h*.3)});
     build(b,shell,pad);
-    // Each rigid part uses one bone. Left wrist is reflected, so reverse
-    // its winding here (the batched mesh itself has positive determinant).
-    for (const [name,src] of b.groups) {
-      const dst=batch.bucket(name), base=dst.b.length;
-      dst.p.push(...src.p);dst.n.push(...src.n);dst.uv.push(...src.uv);dst.c.push(...src.c);
-      for(let k=0;k<src.b.length;k++) dst.b.push(index);
-      for(let k=0;k<src.i.length;k+=3) {
-        const a=src.i[k],b=src.i[k+1],c=src.i[k+2];
-        if(side<0) dst.i.push(base+a,base+c,base+b);
-        else dst.i.push(base+a,base+b,base+c);
-      }
-    }
     return group;
   }
   const wrist=new T.Group();
@@ -99,6 +90,7 @@ export class Hands {
       const mesh=new T.SkinnedMesh(batch.geometry(key,true),this.materials[key]);
       mesh.bindMode=T.DetachedBindMode;
       mesh.bind(skeleton,new T.Matrix4());
+      mesh.boundingSphere=mesh.geometry.boundingSphere;
       mesh.frustumCulled=false;
       scene.add(mesh);
     }

@@ -11,24 +11,29 @@ export function brain(weights, level, role='tagger') {
   if(!values.every(Number.isFinite)) throw new TypeError('Non-finite policy');
   return values;
 }
-export async function environment(bytes, weights, tagger='L5_FINAL', runner='L5_FINAL') {
+// `routes` is the court's deflated route file: a fetch body or plain bytes.
+export async function environment(bytes, weights, tagger='L5_FINAL', runner='L5_FINAL', routes) {
   let heap;
   const env={atan2f:Math.atan2,
     memcpy(d,s,n){heap.copyWithin(d,s,s+n);return d;},
     memset(d,c,n){heap.fill(c,d,d+n);return d;}};
-  const mod=bytes instanceof WebAssembly.Module?bytes:await WebAssembly.compile(bytes);
-  const {exports:m}=await WebAssembly.instantiate(mod,{env});
+  const {module,instance:{exports:m}}=await WebAssembly.instantiate(bytes,{env});
   heap=new Uint8Array(m.memory.buffer);
-  const [map]=WebAssembly.Module.customSections(mod,'arena');
+  const [map]=WebAssembly.Module.customSections(module,'arena');
   if(!map)throw new TypeError('Missing arena geometry');
   const arena=JSON.parse(new TextDecoder().decode(map));
-  const [section]=WebAssembly.Module.customSections(mod,'routes');
-  if(!section || m.weight_size()!==14278 || m.observation_size()!==151 || m.telemetry_size()!==526)
-    throw new TypeError('Missing v3 map or ABI mismatch');
-  const stream=new Blob([section]).stream().pipeThrough(new DecompressionStream('deflate'));
-  const nav=new Uint8Array(await new Response(stream).arrayBuffer());
-  if(nav.length!==m.route_size()) throw new RangeError('Wrong route table');
-  heap.set(nav,m.routes());
+  if(m.weight_size()!==14278 || m.observation_size()!==151 || m.telemetry_size()!==526)
+    throw new TypeError('ABI mismatch');
+  // Inflate straight into WASM memory. No second copy of the table ever exists.
+  const table=(routes instanceof ReadableStream?routes:new Blob([routes]).stream())
+    .pipeThrough(new DecompressionStream('deflate')).getReader();
+  let at=m.routes();
+  const end=at+m.route_size();
+  for(let part;!(part=await table.read()).done;at+=part.value.length){
+    if(at+part.value.length>end)throw new RangeError('Wrong route table');
+    heap.set(part.value,at);
+  }
+  if(at!==end)throw new RangeError('Wrong route table');
   const view=(a,n)=>new Float32Array(heap.buffer,a,n);
   const state=view(m.game(),68), moves=view(m.act_data(),12), w=view(m.weights(),28556);
   const obs=view(m.observation(),302), log=view(m.paths(),526);

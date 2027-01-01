@@ -98,7 +98,7 @@ export class Court extends ArenaRenderer {
   }
 
   // Shared Stage.build already combines every obstacle by material. Retain
-  // those seven textured batches, freeze their transforms and cache per map.
+  // those seven textured batches and freeze their transforms.
   setArena(arena) {
     super.setArena(arena);
     const group=this.stage.group;
@@ -121,11 +121,16 @@ export class Court extends ArenaRenderer {
 
   setGraphics(crisp) {
     this.crisp=crisp;
-    for(const material of Object.values(this.stage.materials)) {
-      const map=material.map;
-      if(map && map.anisotropy!==(crisp?8:4)) {
-        map.anisotropy=crisp?8:4;map.needsUpdate=true;
-      }
+    const level=crisp?8:4,{properties,state,capabilities,extensions}=this.renderer;
+    const gl=this.renderer.getContext(),filter=extensions.get('EXT_texture_filter_anisotropic');
+    for(const {map} of Object.values(this.stage.materials)) {
+      if(!map || map.anisotropy===level)continue;
+      map.anisotropy=level;
+      // An uploaded picture only needs its sampler changed, never a new copy.
+      const texture=properties.get(map).__webglTexture;
+      if(!texture || !filter)continue;
+      state.bindTexture(gl.TEXTURE_2D,texture);
+      gl.texParameterf(gl.TEXTURE_2D,filter.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(level,capabilities.getMaxAnisotropy()));
     }
     const ratio=Math.min(window.devicePixelRatio||1,crisp?2:1.25);
     if(this.renderer.getPixelRatio()!==ratio)this.renderer.setPixelRatio(ratio);

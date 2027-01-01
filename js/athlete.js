@@ -586,6 +586,7 @@ export class Athlete {
       const m = new THREE.SkinnedMesh(geometry, material);
       m.bindMode = THREE.DetachedBindMode;
       m.bind(this.skeleton, new THREE.Matrix4());
+      m.boundingSphere = geometry.boundingSphere;
       m.frustumCulled = false; m.castShadow = shadow; m.receiveShadow = shadow; m.renderOrder = order;
       this.group.add(m);
       return m;

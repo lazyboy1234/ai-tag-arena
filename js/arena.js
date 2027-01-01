@@ -17,6 +17,7 @@ function canvasTexture(size, metres, draw, { color = true } = {}) {
   canvas.width = canvas.height = size;
   draw(canvas.getContext('2d'), size, random(size + metres * 97));
   const t = new THREE.CanvasTexture(canvas);
+  t.onUpdate = () => { canvas.width = canvas.height = 0; };   // uploaded: free the source picture
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.repeat.set(1 / metres, 1 / metres);
   t.anisotropy = 8;
@@ -78,12 +79,12 @@ function materials() {
       g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke();
     }
   });
-  const grip = canvasTexture(512, 0.5, (g, n) => {
+  const grip = canvasTexture(128, 0.125, (g, n) => {
     g.fillStyle = '#9aa6b6'; g.fillRect(0, 0, n, n);
-    // Tread plate: alternating raised lozenges.
-    for (let x = 0; x < 8; x++) for (let y = 0; y < 8; y++) {
+    // Tread plate: alternating raised lozenges. Two by two is the whole pattern.
+    for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) {
       g.save();
-      g.translate((x + 0.5) * n / 8, (y + 0.5) * n / 8);
+      g.translate((x + 0.5) * n / 2, (y + 0.5) * n / 2);
       g.rotate((x + y) % 2 ? Math.PI / 4 : -Math.PI / 4);
       g.fillStyle = 'rgba(20,26,36,0.55)'; g.beginPath(); g.ellipse(2, 3, 22, 6, 0, 0, 7); g.fill();
       g.fillStyle = 'rgba(240,246,255,0.75)'; g.beginPath(); g.ellipse(0, 0, 21, 5, 0, 0, 7); g.fill();
@@ -241,16 +242,17 @@ export class Stage {
   constructor(scene) {
     this.scene = scene;
     this.materials = materials();
-    this.cache = new Map();
     this.group = null;
   }
 
   show(arena) {
     if (this.current === arena.id) return;
     this.current = arena.id;
-    if (this.group) this.scene.remove(this.group);
-    if (!this.cache.has(arena.id)) this.cache.set(arena.id, this.build(arena));
-    this.group = this.cache.get(arena.id);
+    if (this.group) {
+      this.scene.remove(this.group);
+      for (const mesh of this.group.children) mesh.geometry.dispose();
+    }
+    this.group = this.build(arena);
     this.scene.add(this.group);
   }
 

@@ -84,8 +84,13 @@ export class ArenaRenderer {
     const scene = this.scene = new THREE.Scene();
     scene.background = new THREE.Color(0x060910);
     scene.fog = new THREE.Fog(0x060910, 26, 62);
-    const pmrem = new THREE.PMREMGenerator(r);
-    scene.environment = pmrem.fromScene(lightRoom(), 0.02).texture;
+    const pmrem = new THREE.PMREMGenerator(r), room = lightRoom(), lit = pmrem.fromScene(room, 0.02);
+    scene.environment = lit.texture;
+    // Only the finished reflection map is ever read again.
+    pmrem.dispose();
+    room.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); });
+    const spent = r.properties.get(lit), gl = r.getContext();
+    gl.deleteFramebuffer(spent.__webglFramebuffer); gl.deleteRenderbuffer(spent.__webglDepthbuffer);
     scene.environmentIntensity = 0.62;
 
     scene.add(new THREE.HemisphereLight(0xa9cdf5, 0x121a26, 0.75));
@@ -117,14 +122,14 @@ export class ArenaRenderer {
   }
 
   backdrop(scene) {
-    const c = document.createElement('canvas'); c.width = c.height = 1024;
+    const c = document.createElement('canvas'); c.width = c.height = 128;   // one repeat of the grid
     const g = c.getContext('2d');
-    g.fillStyle = '#0a0f18'; g.fillRect(0, 0, 1024, 1024);
-    for (let k = 0; k <= 64; k++) {
+    g.fillStyle = '#0a0f18'; g.fillRect(0, 0, 128, 128);
+    for (let k = 0; k < 8; k++) {
       g.fillStyle = k % 8 ? 'rgba(120,160,200,0.055)' : 'rgba(120,170,215,0.14)';
-      g.fillRect(k * 16, 0, 1, 1024); g.fillRect(0, k * 16, 1024, 1);
+      g.fillRect(k * 16, 0, 1, 128); g.fillRect(0, k * 16, 128, 1);
     }
-    const map = new THREE.CanvasTexture(c); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(10.5, 10.5);
+    const map = new THREE.CanvasTexture(c); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(84, 84);
     map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(240, 240, 96, 96), new THREE.MeshStandardMaterial({ map, roughness: 0.85, envMapIntensity: 0.3 }));
     floor.rotation.x = -Math.PI / 2; floor.position.y = -0.17; floor.receiveShadow = true;

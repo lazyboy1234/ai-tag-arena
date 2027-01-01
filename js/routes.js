@@ -186,17 +186,13 @@ export class Minimap {
     this.canvas=canvas;
     this.ctx=canvas.getContext('2d');
     canvas.width=canvas.height=480;
-    this.terrainCache=new WeakMap();
+    this.base=document.createElement('canvas');this.base.width=this.base.height=480;
     this.lastDraw=-Infinity;
   }
 
   terrain(arena) {
     this.arena=arena;
-    const cached=this.terrainCache.get(arena);
-    if(cached){this.base=cached.canvas;this.scale=cached.scale;return;}
-    this.base=document.createElement('canvas');this.base.width=this.base.height=480;
     const s=this.scale=220/Math.max(arena.width,arena.depth), g=this.base.getContext('2d');
-    this.terrainCache.set(arena,{canvas:this.base,scale:s});
     g.setTransform(2,0,0,2,240,240); g.clearRect(-120,-120,240,240);
     g.lineWidth=1; g.strokeStyle='#59748a'; g.strokeRect(-110,-110,220,220);
     for(let i=-5;i<=5;i++) {

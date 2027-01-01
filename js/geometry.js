@@ -1,42 +1,96 @@
 // Small mesh builder shared by the arena and the athletes.
 import * as THREE from '../vendor/three.module.min.js';
 
+// The GPU owns a still mesh after its first upload, so the page lets go of its copy.
+const release = function () { this.array = null; };
+
 const sgnPow = (v, p) => Math.sign(v) * Math.abs(v) ** p;
 
 function catmull(a, b, c, d, t) {
   return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 }
 
+const WIDTH = 11; // position 3, normal 3, color 3, uv 2
+const grown = (array, length) => { const next = new array.constructor(length); next.set(array); return next; };
+
+// Vertices of one material. Corners equal in every stored bit share one vertex.
+class Bucket {
+  constructor() {
+    this.count = this.corners = 0;
+    this.data = new Float32Array(1024 * WIDTH); this.bits = new Uint32Array(this.data.buffer);
+    this.bone = new Uint8Array(1024); this.index = new Uint32Array(4096);
+    this.table = new Int32Array(4096).fill(-1);
+  }
+
+  slot(k) {
+    const { bits, bone, table } = this, mask = table.length - 1, at = k * WIDTH;
+    let h = bone[k] + 1;
+    for (let j = 0; j < WIDTH; j++) { h = Math.imul(h ^ bits[at + j], 0x9e3779b1); h ^= h >>> 15; }
+    for (let s = h & mask; ; s = (s + 1) & mask) {
+      const o = table[s];
+      if (o < 0) return s;
+      let j = bone[o] === bone[k] ? 0 : WIDTH + 1;
+      while (j < WIDTH && bits[o * WIDTH + j] === bits[at + j]) j++;
+      if (j === WIDTH) return s;
+    }
+  }
+
+  // The caller has written the corner at `count`. Returns the vertex that holds it.
+  commit() {
+    const s = this.slot(this.count);
+    if (this.table[s] >= 0) return this.table[s];
+    const k = this.table[s] = this.count++;
+    if (this.count === this.bone.length) {
+      const size = this.count * 2;
+      this.data = grown(this.data, size * WIDTH); this.bits = new Uint32Array(this.data.buffer);
+      this.bone = grown(this.bone, size);
+      this.table = new Int32Array(size * 4).fill(-1);
+      for (let o = 0; o < this.count; o++) this.table[this.slot(o)] = o;
+    }
+    return k;
+  }
+
+  corner(k) {
+    if (this.corners === this.index.length) this.index = grown(this.index, this.corners * 2);
+    this.index[this.corners++] = k;
+  }
+}
+
 export class Builder {
-  constructor() { this.groups = new Map(); }
+  constructor() { this.groups = new Map(); this.bone = 0; this.flip = false; }
 
   bucket(material) {
-    if (!this.groups.has(material)) this.groups.set(material, { p: [], n: [], c: [], uv: [], b: [], i: [] });
+    if (!this.groups.has(material)) this.groups.set(material, new Bucket());
     return this.groups.get(material);
   }
 
   // Appends any indexed or plain BufferGeometry, with UVs measured in metres.
-  add(material, geometry, { color = 0xffffff, bone = 0, matrix = null } = {}) {
+  add(material, geometry, { color = 0xffffff, bone = this.bone, matrix = null } = {}) {
     const g = this.bucket(material);
     const { position, normal } = geometry.attributes;
-    const base = g.p.length / 3;
     const c = new THREE.Color(color), v = new THREE.Vector3(), n = new THREE.Vector3();
     const nm = matrix ? new THREE.Matrix3().getNormalMatrix(matrix) : null;
+    const remap = new Uint32Array(position.count);
     for (let k = 0; k < position.count; k++) {
       v.fromBufferAttribute(position, k);
       n.fromBufferAttribute(normal, k);
       const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z);
-      if (ay >= ax && ay >= az) g.uv.push(v.x, v.z);
-      else if (ax >= az) g.uv.push(v.z, v.y);
-      else g.uv.push(v.x, v.y);
+      const top = ay >= ax && ay >= az, side = !top && ax >= az;
+      const s = side ? v.z : v.x, t = top ? v.z : v.y;
       if (matrix) { v.applyMatrix4(matrix); n.applyMatrix3(nm).normalize(); }
-      g.p.push(v.x, v.y, v.z);
-      g.n.push(n.x, n.y, n.z);
-      g.c.push(c.r, c.g, c.b);
-      g.b.push(bone);
+      const d = g.data, at = g.count * WIDTH;
+      d[at] = v.x; d[at + 1] = v.y; d[at + 2] = v.z;
+      d[at + 3] = n.x; d[at + 4] = n.y; d[at + 5] = n.z;
+      d[at + 6] = c.r; d[at + 7] = c.g; d[at + 8] = c.b;
+      d[at + 9] = s; d[at + 10] = t;
+      g.bone[g.count] = bone;
+      remap[k] = g.commit();
     }
-    if (geometry.index) for (const k of geometry.index.array) g.i.push(base + k);
-    else for (let k = 0; k < position.count; k++) g.i.push(base + k);
+    const list = geometry.index?.array, corners = list ? list.length : remap.length;
+    for (let k = 0; k < corners; k++) {
+      const o = this.flip && k % 3 ? k + (k % 3 === 1 ? 1 : -1) : k; // mirrored parts turn each triangle around
+      g.corner(remap[list ? list[o] : o]);
+    }
     geometry.dispose();
     return this;
   }
@@ -103,20 +157,26 @@ export class Builder {
     return this.add(material, new THREE.CylinderGeometry(r, r, len, seg), { ...rest, matrix: m });
   }
 
+  // Hands the finished mesh over and lets go of the working copy.
   geometry(material, skinned = false) {
-    const g = this.groups.get(material);
-    const out = new THREE.BufferGeometry();
-    out.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3));
-    out.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3));
-    out.setAttribute('color', new THREE.Float32BufferAttribute(g.c, 3));
-    out.setAttribute('uv', new THREE.Float32BufferAttribute(g.uv, 2));
-    if (skinned) {
-      const index = new Uint16Array(g.b.length * 4), weight = new Float32Array(g.b.length * 4);
-      g.b.forEach((bone, k) => { index[k * 4] = bone; weight[k * 4] = 1; });
-      out.setAttribute('skinIndex', new THREE.BufferAttribute(index, 4));
-      out.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4));
+    const g = this.groups.get(material), { count, data } = g, out = new THREE.BufferGeometry();
+    let from = 0;
+    for (const [name, width] of [['position', 3], ['normal', 3], ['color', 3], ['uv', 2]]) {
+      const list = new Float32Array(count * width);
+      for (let k = 0; k < count; k++) for (let j = 0; j < width; j++) list[k * width + j] = data[k * WIDTH + from + j];
+      out.setAttribute(name, new THREE.BufferAttribute(list, width));
+      from += width;
     }
-    out.setIndex(g.i);
+    if (skinned) {
+      const index = new Uint8Array(count * 4), weight = new Uint8Array(count * 4);
+      for (let k = 0; k < count; k++) { index[k * 4] = g.bone[k]; weight[k * 4] = 255; }
+      out.setAttribute('skinIndex', new THREE.BufferAttribute(index, 4));
+      out.setAttribute('skinWeight', new THREE.BufferAttribute(weight, 4, true));
+    }
+    out.setIndex(new THREE.BufferAttribute(new (count > 65535 ? Uint32Array : Uint16Array)(g.index.subarray(0, g.corners)), 1));
+    out.computeBoundingSphere();
+    for (const a of [out.index, ...Object.values(out.attributes)]) a.onUpload(release);
+    this.groups.set(material, null);
     return out;
   }
 }

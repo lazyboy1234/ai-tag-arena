@@ -7,15 +7,10 @@ const RED = 0xff4d6d, CYAN = 0x22d3ee, AMBER = 0xffb84d, DUST = 0x9fb4cc;
 const POSE = { CUT: 2, VAULT: 3, SLIDE: 4, DIVE: 5 };
 const LERPED = ['x', 'z', 'vx', 'vz', 'y', 'vy', 'yaw'];
 
-const compiled = new Map();
-const moduleFor = (arena) => {
-  if (!compiled.has(arena)) {
-    compiled.set(arena, fetch(new URL(`../weights/${arena}.wasm`, import.meta.url))
-      .then((r) => { if (!r.ok) throw new Error(`${arena}.wasm returned ${r.status}`); return r.arrayBuffer(); })
-      .then((b) => WebAssembly.compile(b))
-      .catch((e) => { compiled.delete(arena); throw e; }));
-  }
-  return compiled.get(arena);
+const get = async (file) => {
+  const r = await fetch(new URL(`../courts/${file}`, import.meta.url));
+  if (!r.ok) throw new Error(`${file} returned ${r.status}`);
+  return r;
 };
 
 export class Match {
@@ -26,7 +21,8 @@ export class Match {
   }
 
   static async load(arena, weights, tagger, runner) {
-    return new Match(await environment(await moduleFor(arena.id), weights, tagger, runner), arena, weights);
+    const [code, routes] = await Promise.all([get(`${arena.id}.wasm`).then((r) => r.arrayBuffer()), get(`${arena.id}.routes`)]);
+    return new Match(await environment(code, weights, tagger, runner, routes.body), arena, weights);
   }
 
   // human: null, 'runner' or 'tagger'. An explicit spawn replays an exact start.
