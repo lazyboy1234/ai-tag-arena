@@ -77,7 +77,7 @@ function softDot() {
 
 export class ArenaRenderer {
   constructor(canvas) {
-    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
+    const r = this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.22;
@@ -175,7 +175,7 @@ export class ArenaRenderer {
   }
 
   resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const w = this.width = window.innerWidth, h = this.height = window.innerHeight;
     this.camera.aspect = w / Math.max(1, h);
     this.portrait = this.camera.aspect < 0.8;
     this.camera.fov = this.portrait ? 52 : 38;
@@ -189,7 +189,7 @@ export class ArenaRenderer {
   setInset(left) {
     if (this.inset === left) return;
     this.inset = left;
-    const w = window.innerWidth, h = window.innerHeight;
+    const w = this.width, h = this.height;
     if (left) this.camera.setViewOffset(w, h, -left / 2, 0, w, h); else this.camera.clearViewOffset();
   }
 

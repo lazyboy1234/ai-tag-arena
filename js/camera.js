@@ -2,6 +2,8 @@ import * as T from '../vendor/three.module.min.js';
 import {ArenaRenderer} from './render3d.js';
 import {Hands} from './fps_hands.js';
 import {WorldRoutes} from './routes.js';
+import {Screen} from './screen.js';
+import {SIZES} from './pace.js';
 
 const {clamp,lerp}=T.MathUtils;
 const ease=(from,to,rate,dt)=>lerp(from,to,1-Math.exp(-rate*dt));
@@ -65,6 +67,7 @@ export function interpolate(shot,alpha) {
 export class Court extends ArenaRenderer {
   constructor(canvas) {
     super(canvas);
+    this.screen=new Screen(this.renderer);
     // The flat background plane needs no 96x96 tessellation.
     const floor=this.scene.children.find(o=>o.isMesh && o.geometry.type==='PlaneGeometry');
     if(floor) {
@@ -119,7 +122,7 @@ export class Court extends ArenaRenderer {
     this.nextShadow=0;
   }
 
-  setGraphics(crisp) {
+  setGraphics(crisp,size=0) {
     this.crisp=crisp;
     const level=crisp?8:4,{properties,state,capabilities,extensions}=this.renderer;
     const gl=this.renderer.getContext(),filter=extensions.get('EXT_texture_filter_anisotropic');
@@ -132,7 +135,7 @@ export class Court extends ArenaRenderer {
       state.bindTexture(gl.TEXTURE_2D,texture);
       gl.texParameterf(gl.TEXTURE_2D,filter.TEXTURE_MAX_ANISOTROPY_EXT,Math.min(level,capabilities.getMaxAnisotropy()));
     }
-    const ratio=Math.min(window.devicePixelRatio||1,crisp?2:1.25);
+    const ratio=Math.min(window.devicePixelRatio||1,crisp?2:SIZES[size]);
     if(this.renderer.getPixelRatio()!==ratio)this.renderer.setPixelRatio(ratio);
     this.resize();
     this.nextShadow=0;
@@ -140,6 +143,7 @@ export class Court extends ArenaRenderer {
 
   frameCamera(t,r,dt,menu,mode) {
     const {role,look,display:body}=this.shot;
+    const innerWidth=this.width,innerHeight=this.height;
     const c=this.camera,me=role==='runner'?r:t;
     const yaw=body.yaw,dx=Math.cos(yaw),dz=Math.sin(yaw);
     // At menu distance a 4 cm near plane would quantize away the ramp tread.
@@ -240,7 +244,10 @@ export class Court extends ArenaRenderer {
     }
     this.frameCamera(t,r,dt,menu,mode);
     this.viewFov=this.camera.fov;
+    this.screen.fit(this.crisp?4:2);
+    this.screen.begin();
     this.renderer.render(this.scene,this.camera);
     if(fp)this.hands.draw(this.renderer,this.camera.aspect,role,shot.display,this.baseFov);
+    this.screen.show();
   }
 }

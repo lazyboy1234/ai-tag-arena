@@ -4,6 +4,8 @@ import {Minimap} from './routes.js';
 import {Court,MODES,VIEWS,motion,animate,interpolate} from './camera.js';
 import {touchControls} from './input.js';
 import {read,save,beaten,beat} from './progress.js';
+import {mind,wake} from './brains.js';
+import {Pace} from './pace.js';
 
 const $=id=>document.getElementById(id);
 const show=(id,value)=>{const el=$(id); if (el.textContent!==value) el.textContent=value;};
@@ -17,11 +19,11 @@ const roles=[
   ['watch','Watch AI vs AI','Watch both agents play the selected level.']
 ];
 const levels=[
-  ['L1','Direct pursuit',9,'Tracks the other player’s position, but can’t see obstacles.'],
-  ['L2','Obstacle sense',108,'Reads speed, movement history and the distance to nearby obstacles.'],
-  ['L3','Route finder',131,'Sees the next turns and where the runner could be in 0.6 and 1.2 seconds.'],
-  ['L4','Cutoffs',151,'Sees two escape routes and where the tagger could cut them off.'],
-  ['L5_FINAL','Final',151,'The runner learned from human play. The tagger practiced against a copy of that player.']
+  ['L1','Direct pursuit',9,'Tracks the other player’s position, but can’t see obstacles.','1'],
+  ['L3','Route finder',131,'Sees the next turns and where the runner could be in 0.6 and 1.2 seconds.','2'],
+  ['L5_FINAL','Old champion',151,'The old Level 5. Its runner learned from human play.','3'],
+  ['N4','Retrained',222,'The new bot partway through training. Already stronger than the old champion.','4'],
+  ['N5','Final',222,'The finished new bot. It trained against itself, the old champions and human-style play.','5']
 ];
 const state={arena:0,level:0,role:'runner',screen:'menu'};
 const matches={}, planners={};
@@ -29,9 +31,12 @@ const keys=new Set(), queue=new Map();
 const map=new Minimap($('minimap')), stage=$('stage');
 let court, match, shot, dragging=false;
 let last=0,acc=0,started=false,previousYaw=0;
+const pace=new Pace();
+let idle=0;
 const touchUI=matchMedia('(pointer:coarse)');
 const arena=()=>arenas[state.arena][0];
 const level=()=>levels[state.level][0];
+const bot=()=>{const [,,visible,,file]=levels[state.level];return {file,visible:Math.min(visible,151)};};
 const mode=()=>roles.find(r=>r[0]===state.role);
 const digits=t=>t.toFixed(2).padStart(5,'0');
 const clamp=(a,lo,hi)=>Math.max(lo,Math.min(a,hi));
@@ -41,7 +46,7 @@ function screen(name) {
   state.screen=document.body.dataset.screen=name;
   touch.reset();keys.clear();queue.clear();dragging=false;
   if(name!=='paused')acc=0;
-  frameCount=0;fpsStart=0;
+  frameCount=0;fpsStart=0;pace.reset();
   if (name!=='play' && document.pointerLockElement) document.exitPointerLock();
   document.activeElement?.blur();
 }
@@ -124,30 +129,28 @@ displaySettings();
 // Fetch only the chosen court and keep only that one. Ignore stale completions
 // if the selection changes.
 const loading=new Map();
-let weights;
 async function loadCourt(id) {
-  const m=await Match.load({id},weights,'L1','L1');
-  if(m.env.arena?.id!==id)throw new Error('Wrong court: '+id);
-  m.arena=m.env.arena;
+  const m=await Match.load(id);
+  if(m.arena?.id!==id)throw new Error('Wrong court: '+id);
   planners[id]=new Planner(m.arena,m.env);
   matches[id]=m;
 }
 async function preview() {
-  const id=arena();
-  if(!matches[id]) {
+  const id=arena(),pick=bot(),current=()=>id===arena() && pick.file===bot().file;
+  if(!matches[id] || !mind(pick,'tagger') || !mind(pick,'runner')) {
     $('start').disabled=true;
-    show('start','Loading '+arenas[state.arena][1]);
+    show('start','Loading '+(matches[id]?'Level '+(state.level+1):arenas[state.arena][1]));
     document.body.dataset.ready='false';
-    if(!loading.has(id))loading.set(id,loadCourt(id));
-    try {await loading.get(id);}
+    if(!matches[id] && !loading.has(id))loading.set(id,loadCourt(id));
+    try {await Promise.all([loading.get(id),wake(pick)]);}
     catch {
-      if(id===arena())show('objective','Court unavailable. Select the arena to retry.');
+      if(current())show('objective','Could not load this round. Select it again to retry.');
       return;
     } finally {loading.delete(id);}
     for(const other of Object.keys(matches))
       if(other!==arena()){delete matches[other];delete planners[other];}
   }
-  if(id!==arena() || state.screen!=='menu')return;
+  if(!current() || state.screen!=='menu')return;
   prepare(true);
   startLabel();
   $('start').disabled=false;
@@ -156,14 +159,13 @@ async function preview() {
 
 function prepare(menu) {
   const human=menu||state.role==='watch'?null:state.role;
-  const role=human || 'runner', id=arena(), bot=level();
+  const role=human || 'runner', id=arena(), pick=bot();
   match=matches[id];
   const seed=crypto.getRandomValues(new Uint32Array(1))[0] || 1;
   const intro=human==='runner' && !started && id==='mega_chase' && !state.level;
   const spawn=intro?[4.1,10,-.3,4.15]:menu && !match.bout && id==='mega_chase'?[-4,10,4,10]:null;
   if(human)started=true;
-  match.begin({tagger:human==='tagger'?'L5_FINAL':bot,
-    runner:human==='runner'?'L5_FINAL':bot,human,seed,spawn,room:human?9:0});
+  match.begin({tagger:mind(pick,'tagger'),runner:mind(pick,'runner'),human,seed,spawn,room:human?9:0});
   const v=match.view(1), me=v[role], planner=planners[id];
   const first=planner.sample(v,role,me.yaw,0);
   let yaw=me.yaw;
@@ -182,8 +184,7 @@ function prepare(menu) {
   interpolate(shot,1);
   map.lastDraw=-Infinity;
   if (menu) {
-    const inset=innerWidth>760 && innerHeight>620?$('setup').getBoundingClientRect().right:0;
-    court.setInset(inset);
+    court.setInset(menuInset());
   } else {
     court.setInset(0);
     show('fps','·· FPS');show('ms','');
@@ -191,6 +192,7 @@ function prepare(menu) {
     $('swipe').hidden=false;
   }
 }
+const menuInset=()=>innerWidth>760 && innerHeight>620?$('setup').getBoundingClientRect().right:0;
 function canLook() {
   return state.screen==='play' && match?.human && shot.mode!=='overhead';
 }
@@ -209,7 +211,7 @@ document.addEventListener('pointerlockchange',()=>{
   lockHint();
 });
 function start() {
-  if($('start').disabled || !matches[arena()])return;
+  if($('start').disabled || !matches[arena()] || !mind(bot(),'tagger') || !mind(bot(),'runner'))return;
   screen('play');prepare(false);lock();last=performance.now();
 }
 function menu() {screen('menu');menuText();preview();}
@@ -237,7 +239,11 @@ function finish() {
   $('again').innerHTML=(match.human?'Play again':'Watch again')+' <kbd>Space</kbd>';
 }
 $('start').onclick=$('again').onclick=start;
-$('next').onclick=()=>{state.level++;start();};
+$('next').onclick=async()=>{
+  state.level++;
+  try {await wake(bot());} catch {menu();return;}
+  if(state.screen==='over')start();
+};
 $('home').onclick=$('leave').onclick=menu;
 $('resume').onclick=resume;
 $('manual').onclick=start;
@@ -346,33 +352,32 @@ function tick(menu) {
   shot.plan=planner.sample(shot.view,role,look.yaw+look.back,match.tick);
 }
 
-function threat(v) {
+const threatBox=$('threat'),threatArrow=threatBox.firstElementChild,threatText=threatBox.lastElementChild;
+function threat(v,words) {
   const me=v[shot.role], other=me===v.runner?v.tagger:v.runner;
   const angle=delta(Math.atan2(other.z-me.z,other.x-me.x)-shot.look.yaw-shot.look.back);
   const half=Math.atan(Math.tan(court.viewFov*Math.PI/360)*court.camera.aspect);
-  const el=$('threat');
+  const el=threatBox;
   const hidden=shot.mode==='overhead' || Math.abs(angle)<half;
   if(el.hidden!==hidden)el.hidden=hidden;
   if(hidden)return;
   const side=Math.sin(angle), front=Math.cos(angle);
-  const behind=front<-.27, dir=Math.abs(side)<.20?'':side>0?'right':'left';
-  const label=(behind?'behind ':'')+dir;
-  const text=shot.plan.features.straight_dist.toFixed(1)+' m '+label.trim();
-  if(el.lastElementChild.textContent!==text)el.lastElementChild.textContent=text;
-  const x=innerWidth/2,y=innerHeight/2;
-  if(touchUI.matches) {
-    el.style.left=x+'px';
-    el.style.top=(innerHeight<500?y*.32:y*1.32)+'px';
-    el.style.setProperty('--angle',angle+'rad');
-    el.style.setProperty('--offset','-26px');
-    return;
+  if(words) {
+    const behind=front<-.27, dir=Math.abs(side)<.20?'':side>0?'right':'left';
+    const label=(behind?'behind ':'')+dir;
+    const text=shot.plan.features.straight_dist.toFixed(1)+' m '+label.trim();
+    if(threatText.textContent!==text)threatText.textContent=text;
   }
+  const x=court.width/2,y=court.height/2;
+  if(touchUI.matches) {point(x,court.height<500?y*.32:y*1.32,angle,-26);return;}
   const w=x-144,h=y-155;
   const radius=Math.min(Math.max(12,w)/Math.max(.01,Math.abs(side)),Math.max(12,h)/Math.max(.01,Math.abs(front)));
-  el.style.left=x+side*radius+'px';
-  el.style.top=Math.max(y-front*radius, Math.abs(side)>.6 ? Math.min(325,y) : 85)+'px';
-  el.style.setProperty('--angle',angle+'rad');
-  el.style.setProperty('--offset',-(31+Math.pow(Math.abs(side),2)*69)+'px');
+  point(x+side*radius,Math.max(y-front*radius, Math.abs(side)>.6 ? Math.min(325,y) : 85),angle,-(31+side*side*69));
+}
+// Moves finished layers only. Nothing is laid out or painted again.
+function point(x,y,angle,offset) {
+  threatBox.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px) translate(-50%,-50%)';
+  threatArrow.style.transform='translate(-50%,-50%) rotate('+angle.toFixed(3)+'rad) translateY('+offset.toFixed(1)+'px)';
 }
 
 const poses=['Run','Hesi','Cut','Vault','Slide','Dive','Recover','Land'];
@@ -390,7 +395,11 @@ function frameRate() {
 }
 function hud(v) {
   frameRate();
-  if(shot.hudTick===match.tick && shot.hudMode===shot.mode)return;
+  map.draw(match.arena,v,shot.plan,court.clock);
+  // The arrow follows every frame. Numbers change 15 times a second, as fast as anyone can read them.
+  const words=!(match.tick-shot.hudTick<4) || shot.hudMode!==shot.mode || match.finished;
+  threat(v,words);
+  if(!words)return;
   shot.hudTick=match.tick;shot.hudMode=shot.mode;
   const {tier,features:f,me}=shot.plan;
   show('clock',digits(match.time)); $('progress').style.transform='scaleX('+match.tick/LIMIT+')';
@@ -400,7 +409,6 @@ function hud(v) {
   show('camera',VIEWS[MODES.indexOf(shot.mode)]);
   $('reticle').hidden=shot.mode==='overhead';
   lockHint();
-  map.draw(match.arena,v,shot.plan,court.clock);threat(v);
   let prompt='';
   if (match.human && !me.pose && match.cooldown(match.human)<=0) {
     if (match.human==='tagger' && f.straight_dist<2.6) prompt='F  /  Dive';
@@ -418,25 +426,31 @@ function frame(now) {
   const menu=state.screen==='menu';
   if ((menu && match && document.body.dataset.ready==='true') || state.screen==='play') {
     acc+=dt;
+    let moved=false;
     while (acc+1e-9>=step && (menu || state.screen==='play')) {
-      acc-=step; tick(menu);
+      acc-=step; tick(menu);moved=true;
       if (!menu && match.finished) break;
     }
-    const v=interpolate(shot,match.finished?1:clamp(acc/step,0,1));
-    court.draw(match,v,dt,shot,menu);
-    if (!menu) hud(v);
+    idle+=dt;
+    // The menu court never needs more than one picture per step.
+    if(moved || !menu) {
+      if(!menu && !crisp && pace.frame(now))court.setGraphics(false,pace.level);
+      const v=interpolate(shot,match.finished?1:clamp(acc/step,0,1));
+      court.draw(match,v,idle,shot,menu);idle=0;
+      if (!menu) hud(v);
+    }
     if (!menu && match.finished) finish();
   }
   requestAnimationFrame(frame);
 }
 function resize() {
-  court?.setGraphics(crisp);
-  court?.setInset(state.screen==='menu' && innerWidth>760 && innerHeight>620?$('setup').getBoundingClientRect().right:0);
+  court?.setGraphics(crisp,pace.level);
+  court?.setInset(state.screen==='menu'?menuInset():0);
 }
 addEventListener('resize',()=>{resize();displaySettings();});
 function openCourt() {
   court=new Court(stage);
-  if(crisp)court.setGraphics(true);
+  if(crisp||pace.level)court.setGraphics(crisp,pace.level);
   displaySettings();
 }
 // The page keeps no spare copy of meshes or pictures, so a lost GPU context
@@ -447,17 +461,13 @@ stage.addEventListener('webglcontextrestored',()=>{
   if(match && state.screen!=='menu')court.draw(match,shot.renderView,0,shot,false);
 });
 try {
-  const response=await fetch(new URL('../weights/browser_weights_v3.json',import.meta.url));
-  if(!response.ok)throw new Error('Could not load the trained agents.');
-  weights=await response.json();
-  if(weights.version!==3 || weights.synthetic!==false ||
-     levels.some(([key,,n])=>weights.policies[key]?.visible!==n))
-    throw new Error('Incompatible training data.');
-  for(const key of Object.keys(weights.policies))
-    if(!levels.some(([id])=>id===key))delete weights.policies[key];
+  // Come back to the level after the hardest one already beaten.
+  state.level=Math.min(levels.length-1,1+Math.max(-1,...levels.map(([id],i)=>beaten(arena(),state.role,id)?i:-1)));
+  // The court and its bots download while the graphics card gets ready.
+  const first=preview();
   openCourt();
   menuText();
-  await preview();
+  await first;
   window.__parkour={state,matches,get match(){return match;},get shot(){return shot;},get court(){return court;}};
   requestAnimationFrame(now=>{last=now;frame(now);});
 } catch(error) {

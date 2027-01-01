@@ -5,7 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Parkour Tag | First-person AI challenge</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="styles.css?v=db559d93">
+<link rel="preload" as="font" type="font/woff2" href="fonts/montserrat.woff2" crossorigin>
+<link rel="preload" as="fetch" href="courts/mega_chase.wasm?v=db559d93" crossorigin>
+<link rel="preload" as="fetch" href="courts/mega_chase.routes?v=db559d93" crossorigin>
+<link rel="preload" as="fetch" href="brains/1-tagger.bin?v=db559d93" crossorigin>
+<link rel="preload" as="fetch" href="brains/1-runner.bin?v=db559d93" crossorigin>
+<script type="module" src="app/game.js?v=db559d93"></script>
 </head>
 <body data-screen="menu" data-role="runner">
 <canvas id="stage" aria-label="3D parkour court"></canvas>
@@ -95,6 +101,5 @@
     <div class="buttons"><button id="next">Next Level</button><button id="home">Menu</button></div>
   </div>
 </section>
-<script type="module" src="js/game.js"></script>
 </body>
 </html>

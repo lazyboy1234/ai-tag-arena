@@ -255,8 +255,8 @@ export class Minimap {
       for (const [x,,z] of path) g.lineTo(x*s,z*s);
       g.strokeStyle='#000a';g.lineWidth=4;g.stroke();
       if (!i) g.setLineDash([3,3]);
-      g.shadowColor=color;g.shadowBlur=6;
-      g.strokeStyle=color; g.lineWidth=2; g.stroke(); g.shadowBlur=0;g.setLineDash([]);
+      g.strokeStyle=color;g.globalAlpha=.28;g.lineWidth=4.6;g.stroke();
+      g.globalAlpha=1;g.lineWidth=2;g.stroke();g.setLineDash([]);
       for (let j=1;j<path.length;j++) {
         const [x,y,z]=path[j], prev=path[j-1];
         if (y-prev[1]>.4) dot(x*s,z*s,3.5,gold,false);

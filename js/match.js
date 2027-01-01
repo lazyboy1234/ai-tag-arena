@@ -1,5 +1,5 @@
 // One bout: the compiled 60 Hz simulation plus everything the page needs to draw it.
-import { environment } from '../weights/browser_v3.mjs';
+import { environment } from './sim.js';
 
 export const HZ = 60, LIMIT = 1200;
 const RUNNER = 32, TICK = 64, RESULT = 65, DISTANCE = 66;
@@ -7,35 +7,37 @@ const RED = 0xff4d6d, CYAN = 0x22d3ee, AMBER = 0xffb84d, DUST = 0x9fb4cc;
 const POSE = { CUT: 2, VAULT: 3, SLIDE: 4, DIVE: 5 };
 const LERPED = ['x', 'z', 'vx', 'vz', 'y', 'vy', 'yaw'];
 
+// Files carry the same version mark as the script, so a browser never mixes two releases.
+const mark = new URL(import.meta.url).search;
 const get = async (file) => {
-  const r = await fetch(new URL(`../courts/${file}`, import.meta.url));
+  const r = await fetch(new URL(`../courts/${file}${mark}`, import.meta.url));
   if (!r.ok) throw new Error(`${file} returned ${r.status}`);
   return r;
 };
 
 export class Match {
-  constructor(env, arena, weights) {
-    this.env = env; this.arena = arena; this.weights = weights;
+  constructor(env) {
+    this.env = env; this.arena = env.arena;
     this.prev = new Float32Array(68); this.cur = new Float32Array(68);
     this.bout = 0; this.fx = []; this.events = [];
   }
 
-  static async load(arena, weights, tagger, runner) {
-    const [code, routes] = await Promise.all([get(`${arena.id}.wasm`).then((r) => r.arrayBuffer()), get(`${arena.id}.routes`)]);
-    return new Match(await environment(code, weights, tagger, runner, routes.body), arena, weights);
+  static async load(id) {
+    const [code, routes] = await Promise.all([get(`${id}.wasm`).then((r) => r.arrayBuffer()), get(`${id}.routes`)]);
+    return new Match(await environment(code, routes.body));
   }
 
   // human: null, 'runner' or 'tagger'. An explicit spawn replays an exact start.
-  begin({ tagger, runner, human = null, seed, spawn = null, skip = 0, room = 0 }) {
-    this.env.setTeams(tagger, runner);
-    this.tagger = tagger; this.runner = runner; this.human = human;
-    if (spawn) this.env.start(...spawn, seed);
+  begin({ tagger = null, runner = null, human = null, seed, spawn = null, skip = 0, room = 0 }) {
+    this.env.setBrains(human === 'tagger' ? null : tagger, human === 'runner' ? null : runner);
+    this.human = human;
+    if (spawn) this.env.start(...spawn);
     else {
       // People get a legal start with some room; bots keep the training starts.
       this.env.spawn(seed);
       for (let k = 0; k < 40 && this.env.state[DISTANCE] < room; k++) this.env.spawn(seed = (seed * 48271 + 11) >>> 0 || 1);
     }
-    for (let k = 0; k < skip && !this.env.state[RESULT]; k++) this.env.step(null, null);
+    for (let k = 0; k < skip && !this.env.state[RESULT]; k++) this.env.step();
     this.cur.set(this.env.state); this.prev.set(this.cur);
     this.bout = Match.count = (Match.count ?? 0) + 1;
     this.frozen = false; this.fx.length = this.events.length = 0;
@@ -59,8 +61,8 @@ export class Match {
     if (input && this.human) {
       const on = (v) => (v ? 1 : -1);
       const act = [input.ix, input.iz, on(input.vault), on(input.slide), on(input.hesi), on(this.human === 'tagger' && input.dive)];
-      this.env.step(this.human === 'tagger' ? act : null, this.human === 'runner' ? act : null);
-    } else this.env.step(null, null);
+      this.env.step(act, this.human === 'runner' ? 1 : 0);
+    } else this.env.step();
     this.prev.set(this.cur); this.cur.set(s);
 
     for (const [k, o] of [[0, 0], [1, RUNNER]]) {
