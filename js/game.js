@@ -26,7 +26,7 @@ const levels=[
   {id:'2',name:'Chaser',heat:{tagger:1,runner:0},hours:{tagger:137,runner:580},time:{tagger:15,runner:15},caught:{tagger:85,runner:91}},
   {id:'3',name:'Hunter',heat:{tagger:0,runner:0},hours:{tagger:580,runner:717},time:{tagger:10,runner:22},caught:{tagger:98,runner:55}},
   {id:'4',name:'Expert',heat:{tagger:0,runner:0},hours:{tagger:990,runner:990},time:{tagger:8,runner:28},caught:{tagger:99,runner:19}},
-  {id:'5',name:'Final',heat:{tagger:0,runner:.35},hours:{tagger:7270,runner:7270},time:{tagger:7,runner:30},caught:{tagger:99,runner:1}}
+  {id:'5',name:'Final',heat:{tagger:0,runner:.35},hours:{tagger:7270,runner:8360},time:{tagger:7,runner:30},caught:{tagger:99,runner:2}}
 ];
 const facts=level=>{
   if(state.role==='watch')return ['','Trained on '+level.hours.tagger.toLocaleString('en-US')+' hours of play.'];

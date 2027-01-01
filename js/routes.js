@@ -9,11 +9,19 @@ function add(scene,mesh,order) {
   scene.add(mesh);
   return mesh;
 }
+// A path that passes right by the camera fades out, or it would fill the whole view.
+function fade(mat) {
+  mat.onBeforeCompile=s=>{
+    s.vertexShader='varying vec3 vFromEye;\n'+s.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nvFromEye=mvPosition.xyz;');
+    s.fragmentShader='varying vec3 vFromEye;\n'+s.fragmentShader.replace('#include <opaque_fragment>','#include <opaque_fragment>\ngl_FragColor.a*=smoothstep(.8,2.4,length(vFromEye));');
+  };
+  return mat;
+}
 function overlay() {
   const mat=new T.MeshBasicMaterial({vertexColors:true,transparent:true,toneMapped:false,
     depthWrite:false,side:T.DoubleSide});
   mat.forceSinglePass=true;
-  return mat;
+  return fade(mat);
 }
 
 // Up to 160 graph points. The first forty steep transfers get eight segments each.
@@ -147,7 +155,7 @@ export class WorldRoutes {
     this.lines=[new Ribbon(this.group,RED,0xff485c,160),new Ribbon(this.group,BLUE,0x88ffff,16),
       new Ribbon(this.group,SKY,0x2cdfff,16)];
     this.dots=add(this.group,new T.InstancedMesh(new T.SphereGeometry(.072,8,5),
-      new T.MeshBasicMaterial({toneMapped:false,transparent:true,depthWrite:false}),384),6);
+      fade(new T.MeshBasicMaterial({toneMapped:false,transparent:true,depthWrite:false})),384),6);
     this.dots.instanceMatrix.setUsage(T.DynamicDrawUsage);
     this.dots.setColorAt(0,this.lines[0].core);
     this.dots.instanceColor.setUsage(T.DynamicDrawUsage);
