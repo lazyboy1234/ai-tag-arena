@@ -188,7 +188,7 @@ export function makeGround(arena) {
     low: o.kind === 'ramp' ? o.rise_from : o.y_top, dir: o.kind === 'ramp' ? (o.ramp_dir === '+z' ? 1 : -1) : 0,
   }));
   return (x, z, level) => {
-    let h = 0, slope = 0;
+    let h = 0, gx = 0, gz = 0;
     for (const p of pads) {
       const dx = x - p.x, dz = z - p.z;
       const u = dx * p.c + dz * p.s, v = -dx * p.s + dz * p.c;
@@ -196,8 +196,9 @@ export function makeGround(arena) {
       const y = p.dir ? p.low + (p.top - p.low) * (0.5 + p.dir * v / (2 * p.d)) : p.top;
       if (y > level + 0.4 || y <= h) continue;
       h = y;
-      slope = p.dir * (p.top - p.low) / (2 * p.d);
+      const slope = p.dir * (p.top - p.low) / (2 * p.d);
+      gx = -p.s * slope; gz = p.c * slope;
     }
-    return { h, slope };
+    return { h, gx, gz };   // height and how fast it rises along x and z
   };
 }

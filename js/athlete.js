@@ -120,9 +120,9 @@ function swing(u, j) {
   return (2 * t3 - 3 * t2 + 1) * b[j] + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * c[j] + (t3 - t2) * m1;
 }
 
-const POSE = { FEINT: 1, CUT: 2, VAULT: 3, SLIDE: 4, DIVE: 5, RECOVER: 6, AIR: 7 };
-const LAYERS = [POSE.FEINT, POSE.CUT, POSE.AIR, POSE.VAULT, POSE.SLIDE, POSE.RECOVER, POSE.DIVE];
-const RATE = { 1: 5.5, 2: 5.5, 3: 5, 4: 4.6, 5: 5.6, 6: 3.6, 7: 4.5 };
+const POSE = { FEINT: 1, CUT: 2, VAULT: 3, SLIDE: 4, DIVE: 5, RECOVER: 6, AIR: 7, WALL: 8, CLIMB: 9 };
+const LAYERS = [POSE.FEINT, POSE.CUT, POSE.AIR, POSE.VAULT, POSE.SLIDE, POSE.RECOVER, POSE.DIVE, POSE.WALL, POSE.CLIMB];
+const RATE = { 1: 5.5, 2: 5.5, 3: 5, 4: 4.6, 5: 5.6, 6: 3.6, 7: 4.5, 8: 6, 9: 7 };
 
 export class Rig {
   constructor(role) {
@@ -147,7 +147,7 @@ export class Rig {
     this.sink = new Spring(6, 1);
     this.weight = Object.fromEntries(LAYERS.map((k) => [k, new Spring(RATE[k], 1)]));
     this.since = Object.fromEntries(LAYERS.map((k) => [k, 0]));
-    this.land = 9; this.impact = 0; this.pose = 0; this.side = 1; this.vaultSide = 1;
+    this.land = 9; this.impact = 0; this.pose = 0; this.side = 1; this.vaultSide = 1; this.wallSide = 1;
     this.bends = Array.from({ length: 4 }, () => ({ dir: null }));
     this.lean = new Spring(5, 1);
     this.ankles = SIDES.map(() => new Limit()); this.wrists = SIDES.map(() => new Limit());
@@ -165,7 +165,7 @@ export class Rig {
     const yaw = this.heading.to([s.yaw], dt)[0], c = Math.cos(yaw), n = Math.sin(yaw);
     const base = [[n, 0, -c], [0, 1, 0], [c, 0, n]];
     const local = (v) => [dot(v, base[0]), v[1], dot(v, base[2])];
-    const speed = this.speed.to([dt > 0 ? Math.min(12, step / dt) : this.speed.x[0]], dt)[0];
+    const speed = this.speed.to([dt > 0 ? Math.min(14, step / dt) : this.speed.x[0]], dt)[0];
     this.velocity.to([s.vx, s.vz], dt);
     const run = ease((speed - 0.25) / 2.6), fast = clamp(speed / 7.5, 0, 1.1);
     const stride = 1.12 + 0.345 * clamp(speed, 0, 9);
@@ -185,6 +185,8 @@ export class Rig {
       if (s.pose === POSE.VAULT) this.vaultSide = local([s.handX - s.x, 0, s.handZ - s.z])[0] >= 0 ? 1 : -1;
       this.pose = s.pose;
     }
+    const face = local([-s.handX, 0, -s.handZ]);   // toward the wall, on poses 8 and 9
+    if (s.pose === POSE.WALL) this.wallSide = Math.sign(face[0]) || 1;
     const lean = this.lean.to([this.side], dt)[0];
     if (s.landing > 0 && !this.landed) { this.land = 0; this.impact = 1; }
     this.landed = s.landing > 0;
@@ -196,7 +198,8 @@ export class Rig {
       const on = s.pose === k && !(k === POSE.AIR && !airborne);
       weight[k] = clamp(this.weight[k].to([on ? 1 : 0], dt)[0], 0, 1);
     }
-    const free = weight[POSE.VAULT] + weight[POSE.SLIDE] + weight[POSE.DIVE] + weight[POSE.RECOVER] + weight[POSE.AIR];
+    const free = weight[POSE.VAULT] + weight[POSE.SLIDE] + weight[POSE.DIVE] + weight[POSE.RECOVER] + weight[POSE.AIR]
+      + weight[POSE.WALL] + weight[POSE.CLIMB];
     still = 1 - clamp(free, 0, 1);
 
     const crouch = this.impact * 0.21 * (this.land * 11) * Math.exp(1 - this.land * 11);
@@ -242,6 +245,34 @@ export class Rig {
           hip: [0, 0.84, 0], pitch: 0.24, roll: roll * 0.5, yaw: 0,
           feet: [[0.12, 0.20 - 0.10 * open, 0.24, 0.1], [-0.12, 0.30 - 0.10 * open, -0.20, 0.7]],
           hands: [[0.52, 1.30, 0.16], [-0.52, 1.36, 0.10]], poles: [[0.5, -0.4, -0.5], [-0.5, -0.4, -0.5]],
+        }]);
+      } else if (k === POSE.WALL) {
+        // Running along the wall: feet strike it in turn, the body leans out, the near hand skims it.
+        const ws = this.wallSide, turn = TAU * this.phase;
+        goals.push([w, {
+          hip: [-ws * 0.06, 0.93 + 0.03 * Math.cos(2 * turn), 0], pitch: 0.26, roll: -ws * 0.46, yaw: 0,
+          feet: SIDES.map((side, i) => {
+            const a = turn + i * Math.PI, lift = Math.max(0, Math.sin(a));
+            return [ws * (0.30 - 0.20 * lift), 0.16 + 0.30 * lift + (side === ws ? 0.10 : 0), 0.44 * Math.cos(a), 0.25 + 0.7 * lift];
+          }),
+          hands: SIDES.map((side) => (side === ws
+            ? [ws * 0.36, 1.34, 0.30 + 0.06 * Math.sin(turn)] : [-ws * 0.72, 1.22, 0.06 - 0.22 * Math.cos(turn)])),
+          poles: SIDES.map((side) => [side * 0.6, -0.6, -0.5]),
+          knees: SIDES.map((side) => [side * 0.1 - ws * 0.35, 0.2, 1]),
+        }]);
+      } else if (k === POSE.CLIMB) {
+        // Hands stay on the ledge while the body rises past them, feet scramble on the face.
+        const top = clamp(s.handY - s.y, -0.2, 2.1), over = 1 - clamp((top - 0.3) / 1.1, 0, 1), turn = this.clock * 17;
+        const out = unit([face[0], 0, face[2]]), reach = (side, far, h) => [out[0] * far + side * 0.20 * out[2], h, out[2] * far - side * 0.20 * out[0]];
+        goals.push([w, {
+          hip: [0, mix(0.92, 0.80, over), -0.04], pitch: mix(0.10, 0.75, over), roll: 0, yaw: 0,
+          feet: SIDES.map((side, i) => {
+            const q = Math.sin(turn + i * Math.PI);
+            return [...reach(side * 0.6, 0.26, 0.26 + 0.20 * q + 0.20 * over), 0.5];
+          }),
+          hands: SIDES.map((side) => reach(side, 0.40, clamp(top + 0.05, 0.45, 2.0))),
+          poles: SIDES.map((side) => [side * 0.8, -0.6, -0.3]),
+          knees: SIDES.map((side) => [side * 0.5, 0.4, 0.9]),
         }]);
       } else if (k === POSE.VAULT) {
         const hs = this.vaultSide, top = s.handY - s.y;
@@ -421,7 +452,7 @@ export class Rig {
       const f = compose(this.yawFrame(facing), euler(pitch, 0, 0));
       return add([ball[0], h + BALL_Y, ball[2]], put(f, [0, 0, -BALL])).map((v, k) => (k === 1 ? v + (ANKLE - BALL_Y) * Math.cos(pitch) : v));
     };
-    const heightAt = (x, z) => { const g = ground(x, z, level); return Math.abs(g.h - level) < 0.36 ? g : { h: level, slope: 0 }; };
+    const heightAt = (x, z) => { const g = ground(x, z, level); return Math.abs(g.h - level) < 0.36 ? g : { h: level, gx: 0, gz: 0 }; };
 
     if (still < 0.4) { leg.planted = false; leg.ball = null; leg.off = null; }
     if (stance) {
@@ -440,7 +471,7 @@ export class Rig {
       const g = heightAt(leg.ball[0], leg.ball[2]);
       const pitch = lift(q);
       const ankle = ankleFrom(leg.ball, pitch, leg.yaw, g.h);
-      const incline = Math.atan(g.slope * base[2][2]);
+      const incline = Math.atan(g.gx * base[2][0] + g.gz * base[2][2]);
       ankle[1] -= Math.sin(incline) * BALL * Math.cos(pitch);
       leg.off = { d: null }; leg.last = { ankle, pitch };
       return { ankle, pitch, yaw: leg.yaw, grip: 1, flat: 1 - ease(pitch * 2), slope: incline };
@@ -468,7 +499,7 @@ export class Rig {
     const ankle = [world[0], g.h + body[1] + (d ? d[1] * fade : 0), world[2]];
     const pitch = swing(u, 3) * mix(0.55, 1, fast) * run + (leg.off?.pitch ?? 0) * fade * 0.5;
     const flat = ease((u - 0.8) / 0.2);
-    const incline = Math.atan(g.slope * base[2][2]);
+    const incline = Math.atan(g.gx * base[2][0] + g.gz * base[2][2]);
     const fwd = this.yawFrame(yaw)[2];
     leg.swingBall = u > 0.8 ? add(ankle, mul(fwd, BALL)) : null;
     leg.last = { ankle, pitch };

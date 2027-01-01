@@ -193,17 +193,45 @@ function ramp(b, o) {
   for (let k = 1; k < rows; k++) sheet(0, w - 0.34, 0.012, 'panel', 0x2a303a, 0.004, k / rows, 0.055);
 }
 
+// Long tall walls carry a bright running band at chest height: the sign for a wall run.
 function wall(b, o) {
-  const m = local(o), w = o.sx, d = o.sz, h = o.y_top;
+  const m = local(o), w = o.sx, d = o.sz, h = o.y_top, run = w >= 1.8 && h > 2;
   b.box('panel', w - 0.05, h - 0.06, d - 0.08, { color: 0x4a586d, matrix: place(m, 0, h / 2, 0) });
-  for (const s of [-1, 1]) {
-    b.box('steel', 0.09, h - 0.07, d, { color: STEEL, matrix: place(m, s * (w / 2 - 0.045), (h - 0.07) / 2, 0) });
-    b.box('panel', w - 0.42, 0.78, 0.03, { color: 0x33404f, matrix: place(m, 0, 0.66, s * (d / 2 - 0.030)) });
-    b.box('panel', w - 0.42, 0.98, 0.03, { color: 0x5d6d84, matrix: place(m, 0, 1.74, s * (d / 2 - 0.030)) });
-    b.box('glow', w - 0.42, 0.020, 0.012, { color: 0x1aa9c4, bevel: 0, matrix: place(m, 0, 1.15, s * (d / 2 - 0.022)) });
+  const bays = Math.max(1, Math.round(w / 2.6)), bay = (w - 0.18) / bays;
+  for (let k = 0; k <= bays; k++) b.box('steel', 0.09, h - 0.07, d, { color: STEEL, matrix: place(m, -w / 2 + 0.045 + k * (w - 0.09) / bays, (h - 0.07) / 2, 0) });
+  for (const s of [-1, 1]) for (let k = 0; k < bays; k++) {
+    const x = -w / 2 + 0.09 + (k + 0.5) * bay, width = bay - 0.20, z = s * (d / 2 - 0.030);
+    b.box('panel', width, 0.78, 0.03, { color: 0x33404f, matrix: place(m, x, 0.66, z) });
+    b.box('panel', width, 0.62, 0.03, { color: run ? 0x2f8ea3 : 0x5d6d84, matrix: place(m, x, 1.56, z) });
+    if (h > 2.6) b.box('panel', width, h - 2.34, 0.03, { color: 0x46556a, matrix: place(m, x, 2.06 + (h - 2.34) / 2, z) });
+    for (const y of run ? [1.19, 1.93] : [1.15]) b.box('glow', width, 0.022, 0.012, { color: run ? CYAN : 0x1aa9c4, bevel: 0, matrix: place(m, x, y, s * (d / 2 - 0.022)) });
   }
   b.box('steel', w, 0.09, d, { color: 0xc4ccd6, matrix: place(m, 0, h - 0.045, 0) });
   b.box('steel', w, 0.08, d, { color: 0x7e8a99, matrix: place(m, 0, 0.04, 0) });
+}
+
+// Jump pad: a sprung disc with bright rings. Level with the floor, as in the physics.
+function pad(b, [x, y, z, r]) {
+  const m = new THREE.Matrix4().setPosition(x, y, z), disc = (kind, size, top, color) => b.rod(kind, [0, 0, 0], [0, top, 0], size, { color, seg: 40, matrix: m });
+  disc('steel', r, 0.030, 0x5c6878); disc('glow', r - 0.05, 0.034, CYAN); disc('panel', r - 0.12, 0.038, 0x1b2532);
+  disc('glow', r - 0.32, 0.042, 0x19a5bf); disc('panel', r - 0.38, 0.046, 0x1b2532); disc('glow', r - 0.68, 0.050, 0xbdf8ff);
+}
+// A soft column of light over every pad, so it can be found from across the court.
+// Light adds up after the screen's brightness curve, so each ring is set in screen brightness.
+function beams(pads) {
+  const at = [], tint = [], index = [], c = new THREE.Color(), N = 24, ROWS = 5, H = 1.7;
+  for (const [x, y, z, r] of pads) {
+    const n = at.length / 3;
+    for (let k = 0; k <= N; k++) for (let j = 0; j < ROWS; j++) {
+      const w = k / N * Math.PI * 2, h = j / (ROWS - 1), size = (r - 0.08) * (1 + 0.12 * h), glow = 0.17 * (1 - h) ** 1.8;
+      c.setRGB(0.15 * glow, 0.85 * glow, glow, THREE.SRGBColorSpace);
+      at.push(x + Math.cos(w) * size, y + 0.05 + H * h, z + Math.sin(w) * size); tint.push(c.r, c.g, c.b);
+      if (k < N && j < ROWS - 1) { const i = n + k * ROWS + j; index.push(i, i + ROWS, i + 1, i + 1, i + ROWS, i + ROWS + 1); }
+    }
+  }
+  const g = new THREE.BufferGeometry(); g.setIndex(index);
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(tint, 3));
+  return g;
 }
 
 function vault(b, o) {
@@ -258,6 +286,9 @@ export class Stage {
 
   build(arena) {
     const b = new Builder(), W = arena.width, D = arena.depth, still = new THREE.Matrix4();
+    // Obstacles are grouped into nine tiles, so tiles behind the camera are never drawn.
+    const tiles = new Map(), third = (v, size) => Math.min(2, Math.max(0, Math.floor((v / size + 0.5) * 3)));
+    const tile = (x, z) => { const k = third(x, W) * 3 + third(z, D); if (!tiles.has(k)) tiles.set(k, new Builder()); return tiles.get(k); };
     b.box('floor', W, 0.16, D, { bevel: 0.0, matrix: place(still, 0, -0.08, 0) });
     // Boundary light and kerb sit outside the playable edge.
     for (const s of [-1, 1]) {
@@ -270,15 +301,21 @@ export class Stage {
     }
     for (const o of arena.obstacles) {
       if (!KIND[o.kind]) throw new Error(`Unknown obstacle kind: ${o.kind}`);
-      KIND[o.kind](b, o);
+      KIND[o.kind](tile(o.x, o.z), o);
     }
+    for (const p of arena.pads) pad(tile(p[0], p[2]), p);
     const group = new THREE.Group();
-    for (const key of b.groups.keys()) {
-      const mesh = new THREE.Mesh(b.geometry(key), this.materials[key]);
+    for (const part of [...tiles.values(), b]) for (const key of part.groups.keys()) {
+      const mesh = new THREE.Mesh(part.geometry(key), this.materials[key]);
       mesh.castShadow = key !== 'glow' && key !== 'floor';
       mesh.receiveShadow = key !== 'glow';
+      // Floors last: most of the floor sits behind something.
+      if (part === b) mesh.renderOrder = 1;
       group.add(mesh);
     }
+    const light = new THREE.Mesh(beams(arena.pads), this.beam ??= new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true,
+      blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, fog: false, toneMapped: false }));
+    light.renderOrder = 3; group.add(light);
     return group;
   }
 }

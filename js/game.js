@@ -6,37 +6,47 @@ import {touchControls} from './input.js';
 import {read,save,beaten,beat} from './progress.js';
 import {mind,wake} from './brains.js';
 import {Pace} from './pace.js';
+import {Recorder,count,download} from './record.js';
 
 const $=id=>document.getElementById(id);
 const show=(id,value)=>{const el=$(id); if (el.textContent!==value) el.textContent=value;};
 const step=1/HZ, PITCH_LIMIT=82*Math.PI/180;
 const arenas=[
-  ['mega_chase','Mega Chase','24m'], ['rooftop_park','Rooftop Park','28m'], ['pro_compound','Pro Compound','26m']
+  ['mega_chase','Mega Chase','54 m'], ['rooftop_park','Rooftop Park','56 m'], ['pro_compound','Pro Compound','52 m']
 ];
 const roles=[
-  ['runner','Runner','Dodge the tagger for 20 seconds. Follow the cyan forks.'],
-  ['tagger','Tagger','Catch the runner in 20 seconds. Follow the red path.'],
+  ['runner','Runner','Stay free for 30 seconds. Cyan paths are your best ways out.'],
+  ['tagger','Tagger','Catch the runner in 30 seconds. The red path is the fastest way there.'],
   ['watch','Watch AI vs AI','Watch both agents play the selected level.']
 ];
+// Measured over 360 rounds a side. `time` is mean seconds: how soon the tagger catches practice runners, how long the runner lasts.
+// `caught` is the share of those rounds that ended in a tag, `hours` the play time each side was trained on.
 const levels=[
-  ['L1','Direct pursuit',9,'Tracks the other player’s position, but can’t see obstacles.','1'],
-  ['L3','Route finder',131,'Sees the next turns and where the runner could be in 0.6 and 1.2 seconds.','2'],
-  ['L5_FINAL','Old champion',151,'The old Level 5. Its runner learned from human play.','3'],
-  ['N4','Retrained',222,'The new bot partway through training. Already stronger than the old champion.','4'],
-  ['N5','Final',222,'The finished new bot. It trained against itself, the old champions and human-style play.','5']
+  {id:'1',name:'Rookie',heat:{tagger:2,runner:0},hours:{tagger:137,runner:137},time:{tagger:20,runner:6},caught:{tagger:62,runner:100}},
+  {id:'2',name:'Chaser',heat:{tagger:1,runner:0},hours:{tagger:137,runner:580},time:{tagger:14,runner:12},caught:{tagger:85,runner:95}},
+  {id:'3',name:'Hunter',heat:{tagger:0,runner:0},hours:{tagger:580,runner:717},time:{tagger:8,runner:20},caught:{tagger:98,runner:61}},
+  {id:'4',name:'Expert',heat:{tagger:0,runner:0},hours:{tagger:853,runner:990},time:{tagger:7,runner:27},caught:{tagger:99,runner:21}},
+  {id:'5',name:'Final',heat:{tagger:0,runner:.35},hours:{tagger:2200,runner:2200},time:{tagger:4,runner:29},caught:{tagger:100,runner:6}}
 ];
+const facts=level=>{
+  if(state.role==='watch')return ['','Trained on '+level.hours.tagger.toLocaleString('en-US')+' hours of play.'];
+  const bot=state.role==='runner'?'tagger':'runner',hours='Trained on '+level.hours[bot].toLocaleString('en-US')+' hours of play. ';
+  return bot==='tagger'?['tags in '+level.time.tagger+' s',hours+'It caught practice runners in '+level.caught.tagger+'% of rounds.']
+    :['lasts '+level.time.runner+' s',hours+'Practice taggers caught it in '+level.caught.runner+'% of rounds.'];
+};
 const state={arena:0,level:0,role:'runner',screen:'menu'};
 const matches={}, planners={};
 const keys=new Set(), queue=new Map();
 const map=new Minimap($('minimap')), stage=$('stage');
 let court, match, shot, dragging=false;
-let last=0,acc=0,started=false,previousYaw=0;
+let last=0,acc=0,previousYaw=0;
+const recorder=new Recorder(), version=new URL(import.meta.url).search.slice(3);
 const pace=new Pace();
 let idle=0;
 const touchUI=matchMedia('(pointer:coarse)');
 const arena=()=>arenas[state.arena][0];
-const level=()=>levels[state.level][0];
-const bot=()=>{const [,,visible,,file]=levels[state.level];return {file,visible:Math.min(visible,151)};};
+const level=()=>levels[state.level].id;
+const bot=()=>{const {id,heat}=levels[state.level];return {file:id,heat};};
 const mode=()=>roles.find(r=>r[0]===state.role);
 const digits=t=>t.toFixed(2).padStart(5,'0');
 const clamp=(a,lo,hi)=>Math.max(lo,Math.min(a,hi));
@@ -53,7 +63,7 @@ function screen(name) {
 function select(id,list,selected,draw,choose) {
   $(id).replaceChildren(...list.map((item,index)=>{
     const b=document.createElement('button');
-    b.dataset.id=item[0]; b.setAttribute('aria-pressed',String(selected===index)); b.innerHTML=draw(item,index);
+    b.dataset.id=item.id||item[0]; b.setAttribute('aria-pressed',String(selected===index)); b.innerHTML=draw(item,index);
     b.onclick=()=>{
       choose(item,index);
       menuText();
@@ -65,16 +75,16 @@ function select(id,list,selected,draw,choose) {
 }
 function menuText() {
   document.body.dataset.role=state.role;
-  const wins=levels.map(([id])=>state.role!=='watch' && beaten(arena(),state.role,id));
-  const [,name,count,explanation]=levels[state.level];
-  show('intel','Level '+(state.level+1)+' / '+name+' / '+count+' inputs');
+  const wins=levels.map(({id})=>state.role!=='watch' && beaten(arena(),state.role,id));
+  const {name}=levels[state.level],[,explanation]=facts(levels[state.level]);
+  show('intel','Level '+(state.level+1)+' / '+name);
   show('explain',explanation);
   show('tally',state.role==='watch'?'AI vs AI':wins.filter(Boolean).length+' / 5');
   show('tally-label',state.role==='watch'?'Both agents':state.role+' wins');
   select('modes',roles,roles.indexOf(mode()),r=>r[1],r=>state.role=r[0]);
   select('arenas',arenas,state.arena,a=>'<span>'+a[1]+'</span><small>'+a[2]+'</small>',(_,i)=>state.arena=i);
-  select('levels',levels,state.level,([id,name,count],i)=>{
-    return '<b>Level '+(i+1)+'</b><span>'+name+'</span><small>'+count+' inputs</small><i class="'+(wins[i]?'won':'')+'" aria-label="'+(wins[i]?'Beaten':'Unlocked')+'">'+(wins[i]?'✓':'')+'</i>';
+  select('levels',levels,state.level,(level,i)=>{
+    return '<b>Level '+(i+1)+'</b><span>'+level.name+'</span><small>'+facts(level)[0]+'</small><i class="'+(wins[i]?'won':'')+'" aria-label="'+(wins[i]?'Beaten':'Unlocked')+'">'+(wins[i]?'✓':'')+'</i>';
   },(_,i)=>state.level=i);
   show('cleared',state.role==='watch'?'AI vs AI':wins.filter(Boolean).length+' / 5 beaten');
   show('objective',mode()[2]);show('size',arenas[state.arena][2]);show('court',arenas[state.arena][1]);
@@ -162,15 +172,12 @@ function prepare(menu) {
   const role=human || 'runner', id=arena(), pick=bot();
   match=matches[id];
   const seed=crypto.getRandomValues(new Uint32Array(1))[0] || 1;
-  const intro=human==='runner' && !started && id==='mega_chase' && !state.level;
-  const spawn=intro?[4.1,10,-.3,4.15]:menu && !match.bout && id==='mega_chase'?[-4,10,4,10]:null;
-  if(human)started=true;
-  match.begin({tagger:mind(pick,'tagger'),runner:mind(pick,'runner'),human,seed,spawn,room:human?9:0});
+  match.begin({tagger:mind(pick,'tagger'),runner:mind(pick,'runner'),human,seed});
+  if(human)recorder.begin({court:id,side:human,level:level(),page:version,seed,start:[0,1,32,33].map(i=>match.cur[i])});
   const v=match.view(1), me=v[role], planner=planners[id];
   const first=planner.sample(v,role,me.yaw,0);
   let yaw=me.yaw;
-  if (intro) yaw=-Math.PI/2;
-  else if (human) {
+  if (human) {
     const route=human==='runner'?first.forks[0]:first.chase;
     const p=route.find(p=>Math.hypot(p[0]-me.x,p[2]-me.z)>1.6) || route.at(-1);
     yaw=Math.atan2(p[2]-me.z,p[0]-me.x);
@@ -229,8 +236,10 @@ function resume() {
 function finish() {
   const win=!!match.human && match.won;
   const saved=win && beat(arena(),state.role,level());
+  if(match.human)recorder.end(match.result);
+  const kept=count();$('rounds').hidden=!kept;show('rounds','Save my '+(kept===1?'round':kept+' rounds'));
   screen('over');
-  show('end-level',arenas[state.arena][1]+' / Level '+(state.level+1)+' / '+levels[state.level][1]);
+  show('end-level',arenas[state.arena][1]+' / Level '+(state.level+1)+' / '+levels[state.level].name);
   show('result',(!match.human ? (match.tagged?'Tagger wins':'Runner wins') :
     state.role==='runner'?(win?'You escaped':'Tagged!'):(win?'You caught them':'They escaped')));
   const note=win?(saved?'Level beaten':'Level beaten this session'):mode()[1];
@@ -248,6 +257,7 @@ $('home').onclick=$('leave').onclick=menu;
 $('resume').onclick=resume;
 $('manual').onclick=start;
 $('pause').onclick=pause;
+$('rounds').onclick=download;
 $('change-view').onclick=switchCamera;
 function switchCamera() {
   const next=MODES[(MODES.indexOf(shot.mode)+1)%3];
@@ -341,13 +351,14 @@ function tick(menu) {
   if (match.finished) {if (menu && matches[arena()]) prepare(true); return;}
   const {view:v,look,role,body,prevBody,planner}=shot;
   const input=menu?null:control(v);
-  match.step(input);
+  const act=match.step(input);
+  if(act)recorder.push(act,look.yaw,look.pitch,match.cur);
   match.events.length=0;
   shot.prevView=v;
   shot.view=match.view(1);
   const a=shot.view[role];
   Object.assign(prevBody,body);
-  animate(body,a,input?.side || 0,step,delta(look.yaw-look.lastYaw)/step);
+  animate(body,a,input?.side || 0,step,delta(look.yaw-look.lastYaw)/step,look.yaw);
   look.lastYaw=look.yaw;
   shot.plan=planner.sample(shot.view,role,look.yaw+look.back,match.tick);
 }
@@ -372,7 +383,7 @@ function threat(v,words) {
   if(touchUI.matches) {point(x,court.height<500?y*.32:y*1.32,angle,-26);return;}
   const w=x-144,h=y-155;
   const radius=Math.min(Math.max(12,w)/Math.max(.01,Math.abs(side)),Math.max(12,h)/Math.max(.01,Math.abs(front)));
-  point(x+side*radius,Math.max(y-front*radius, Math.abs(side)>.6 ? Math.min(325,y) : 85),angle,-(31+side*side*69));
+  point(x+side*radius,Math.max(y-front*radius, Math.abs(side)>.6 ? Math.min(400,y) : 85),angle,-(31+side*side*69));
 }
 // Moves finished layers only. Nothing is laid out or painted again.
 function point(x,y,angle,offset) {
@@ -380,7 +391,7 @@ function point(x,y,angle,offset) {
   threatArrow.style.transform='translate(-50%,-50%) rotate('+angle.toFixed(3)+'rad) translateY('+offset.toFixed(1)+'px)';
 }
 
-const poses=['Run','Hesi','Cut','Vault','Slide','Dive','Recover','Land'];
+const poses=['Run','Hesi','Cut','Vault','Slide','Dive','Recover','Land','Wall run','Climb'];
 let frameCount=0,fpsStart=0;
 function frameRate() {
   const now=performance.now();
@@ -406,6 +417,10 @@ function hud(v) {
   show('path',f.path_dist.toFixed(1)+' m');show('gap',f.straight_dist.toFixed(1)+' m');
   show('tier',tier);
   show('move',me.pose===7 && me.y>me.surface+.006?'Jump':!me.pose && Math.hypot(me.vx,me.vz)<.4?'Ready':poses[me.pose]);
+  const speed=Math.hypot(me.vx,me.vz);
+  show('speed',speed.toFixed(1));
+  $('flow').style.transform='scaleX('+clamp(speed/12,0,1).toFixed(3)+')';
+  $('gauge').dataset.fast=String(speed>9);
   show('camera',VIEWS[MODES.indexOf(shot.mode)]);
   $('reticle').hidden=shot.mode==='overhead';
   lockHint();
@@ -414,7 +429,14 @@ function hud(v) {
     if (match.human==='tagger' && f.straight_dist<2.6) prompt='F  /  Dive';
     const dx=Math.cos(shot.look.yaw), dz=Math.sin(shot.look.yaw);
     for (const o of shot.planner.objects) {
-      if (o.kind==='ramp'||o.y_top<=me.y+.08||o.y_top-me.y>1.69) continue;
+      const up=o.y_top-me.y;
+      if (o.kind==='ramp'||up<=.08) continue;
+      if (up>1.69) {
+        if (o.pass_under && o.y_bottom>me.y+1.81) continue;
+        if (up<2.7 && o.hit(me.x,me.z,dx,dz)<2.2) prompt='Space  /  Climb up';
+        else if (up>=2.7 && o.kind==='wall' && o.gap(me.x,me.z)<1.3 && speed>5 && o.hit(me.x,me.z,dx,dz)>1.5) prompt='Space  /  Wall run';
+        continue;
+      }
       if (o.hit(me.x,me.z,dx,dz)<2.5) prompt=o.slide_under?'Space  /  Hurdle     Shift  /  Slide':'Space  /  Jump onto '+o.kind.replace('stair_block','terrace');
     }
   }
@@ -462,7 +484,7 @@ stage.addEventListener('webglcontextrestored',()=>{
 });
 try {
   // Come back to the level after the hardest one already beaten.
-  state.level=Math.min(levels.length-1,1+Math.max(-1,...levels.map(([id],i)=>beaten(arena(),state.role,id)?i:-1)));
+  state.level=Math.min(levels.length-1,1+Math.max(-1,...levels.map(({id},i)=>beaten(arena(),state.role,id)?i:-1)));
   // The court and its bots download while the graphics card gets ready.
   const first=preview();
   openCourt();

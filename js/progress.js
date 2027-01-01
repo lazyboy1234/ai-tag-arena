@@ -8,6 +8,6 @@ export function save(key,value) {
   memory.set(key,String(value));
   try {localStorage.setItem(key,value);return true;} catch {return false;}
 }
-const winKey=(arena,role,level)=>['parkour-v3',arena,role,level].join(':');
+const winKey=(arena,role,level)=>['parkour-v4',arena,role,level].join(':');
 export const beaten=(...args)=>read(winKey(...args))==='1';
 export const beat=(...args)=>save(winKey(...args),'1');

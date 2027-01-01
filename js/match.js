@@ -1,10 +1,12 @@
 // One bout: the compiled 60 Hz simulation plus everything the page needs to draw it.
 import { environment } from './sim.js';
 
-export const HZ = 60, LIMIT = 1200;
+export const HZ = 60, LIMIT = 1800;
 const RUNNER = 32, TICK = 64, RESULT = 65, DISTANCE = 66;
 const RED = 0xff4d6d, CYAN = 0x22d3ee, AMBER = 0xffb84d, DUST = 0x9fb4cc;
-const POSE = { CUT: 2, VAULT: 3, SLIDE: 4, DIVE: 5 };
+const POSE = { CUT: 2, VAULT: 3, SLIDE: 4, DIVE: 5, WALL: 8, CLIMB: 9 };
+// Controls are stored as whole steps, so a saved round plays back exactly.
+const whole = (v) => Math.round(v * 127) / 127 + 0;   // + 0 turns a negative zero into zero
 const LERPED = ['x', 'z', 'vx', 'vz', 'y', 'vy', 'yaw'];
 
 // Files carry the same version mark as the script, so a browser never mixes two releases.
@@ -28,16 +30,11 @@ export class Match {
   }
 
   // human: null, 'runner' or 'tagger'. An explicit spawn replays an exact start.
-  begin({ tagger = null, runner = null, human = null, seed, spawn = null, skip = 0, room = 0 }) {
+  begin({ tagger = null, runner = null, human = null, seed, spawn = null }) {
     this.env.setBrains(human === 'tagger' ? null : tagger, human === 'runner' ? null : runner);
     this.human = human;
     if (spawn) this.env.start(...spawn);
-    else {
-      // People get a legal start with some room; bots keep the training starts.
-      this.env.spawn(seed);
-      for (let k = 0; k < 40 && this.env.state[DISTANCE] < room; k++) this.env.spawn(seed = (seed * 48271 + 11) >>> 0 || 1);
-    }
-    for (let k = 0; k < skip && !this.env.state[RESULT]; k++) this.env.step();
+    else this.env.spawn(seed, ...(human ? [10, 17] : [7, 17]));   // people start with some room
     this.cur.set(this.env.state); this.prev.set(this.cur);
     this.bout = Match.count = (Match.count ?? 0) + 1;
     this.frozen = false; this.fx.length = this.events.length = 0;
@@ -56,11 +53,12 @@ export class Match {
   cooldown(role) { return this.cur[(role === 'runner' ? RUNNER : 0) + 12]; }
 
   step(input) {
-    if (this.finished) return;
-    const s = this.env.state, before = [this.cur[7], this.cur[RUNNER + 7]], land = [this.cur[13], this.cur[RUNNER + 13]];
+    if (this.finished) return null;
+    let act = null;
+    const s = this.env.state, before = [this.cur[7], this.cur[RUNNER + 7]], fell = [this.cur[5], this.cur[RUNNER + 5]], land = [this.cur[13], this.cur[RUNNER + 13]];
     if (input && this.human) {
       const on = (v) => (v ? 1 : -1);
-      const act = [input.ix, input.iz, on(input.vault), on(input.slide), on(input.hesi), on(this.human === 'tagger' && input.dive)];
+      act = [whole(input.ix), whole(input.iz), on(input.vault), on(input.slide), on(input.hesi), on(this.human === 'tagger' && input.dive)];
       this.env.step(act, this.human === 'runner' ? 1 : 0);
     } else this.env.step();
     this.prev.set(this.cur); this.cur.set(s);
@@ -71,11 +69,15 @@ export class Match {
         if (pose === 1 || pose === POSE.VAULT || pose === POSE.SLIDE || pose === POSE.DIVE) {
           if (this.human === (k ? 'runner' : 'tagger')) this.moves++;
         }
+        if (pose === POSE.CLIMB) this.fx.push({ x: x - this.cur[o + 16] * 0.34, y: y + 0.15, z: z - this.cur[o + 17] * 0.34, color: DUST, count: 8, power: 0.5 });
         if (pose === POSE.VAULT) this.fx.push({ x, y: y + 0.05, z, color: AMBER, count: 9, power: 0.7 });
         if (pose === POSE.SLIDE) this.fx.push({ x, y: y + 0.05, z, color: DUST, count: 14, power: 0.8 });
         if (pose === POSE.CUT || pose === POSE.DIVE) this.fx.push({ x, y: y + 0.05, z, color: tone, count: 12, power: 0.9 });
       }
-      if (this.cur[o + 13] > land[k]) this.fx.push({ x, y: y + 0.04, z, color: DUST, count: 8, power: 0.6 });
+      if (this.cur[o + 13] > land[k]) this.fx.push({ x, y: y + 0.04, z, color: DUST, count: 8 + Math.round(-2 * Math.min(0, fell[k])), power: 0.6 - 0.05 * Math.min(0, fell[k]) });
+      // Shoes throw sparks along a wall, and a jump pad fires a ring of light.
+      if (pose === POSE.WALL && this.cur[TICK] % 4 === 0) this.fx.push({ x: x - this.cur[o + 16] * 0.34, y: y + 0.12, z: z - this.cur[o + 17] * 0.34, color: tone, count: 3, power: 0.7 });
+      if (this.cur[o + 5] > 8 && fell[k] <= 0) this.fx.push({ x, y: y + 0.1, z, color: CYAN, count: 34, power: 1.9 });
     }
     if (this.cur[24] !== this.breakTick) {
       this.breakTick = this.cur[24]; this.breaks++;
@@ -85,6 +87,7 @@ export class Match {
       this.events.push({ type: 'end' });
       if (this.tagged) this.fx.push({ x: this.cur[RUNNER], y: this.cur[RUNNER + 4] + 1.15, z: this.cur[RUNNER + 1], color: RED, count: 42, power: 1.7 });
     }
+    return act;
   }
 
   actor(o, alpha) {
@@ -94,7 +97,8 @@ export class Match {
     a.surface = p[o + 8] + (c[o + 8] - p[o + 8]) * alpha;
     a.bank = p[o + 9] + (c[o + 9] - p[o + 9]) * alpha;
     a.landing = c[o + 13];
-    a.handX = c[o + 16]; a.handZ = c[o + 17]; a.handY = c[o + 18];
+    a.handX = c[o + 16]; a.handZ = c[o + 17]; a.handY = c[o + 18];   // on a wall: its outward side and ledge height
+    a.flow = c[o + 15];
     return a;
   }
 

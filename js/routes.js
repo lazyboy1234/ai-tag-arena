@@ -16,11 +16,12 @@ function overlay() {
   return mat;
 }
 
-// 128 graph points maximum, with eight segments for a steep transfer.
+// Up to 160 graph points. The first forty steep transfers get eight segments each.
 // Reuse both the expanded spine and the six-wide indexed strip.
 class Ribbon {
   constructor(scene,tint,core,maxPoints) {
-    const size=1+(maxPoints-1)*8, g=new T.BufferGeometry(), idx=[];
+    this.steep=Math.min(maxPoints-1,40);
+    const size=maxPoints+7*this.steep, g=new T.BufferGeometry(), idx=[];
     this.spine=new Float32Array(size*3);
     this.xyz=dynamic(size*6,3);
     this.core=new T.Color(core);
@@ -40,12 +41,14 @@ class Ribbon {
     // Keep the two moving ends attached to the interpolated athletes; never
     // write into the immutable native waypoint samples shared by the map.
     const p=this.spine;
+    let bends=this.steep;
     let n=3,x=p[0]=from.x,y=p[1]=from.y,z=p[2]=from.z;
     for(let j=1;j<path.length;j++) {
       const end=to && j===path.length-1, b=path[j];
       const u=end?to.x:b[0], v=end?to.y:b[1], w=end?to.z:b[2];
       const dx=u-x,dz=w-z,rise=v-y,span=Math.hypot(dx,dz);
-      if(span>.1 && Math.abs(rise)>Math.max(.22,.36*span)) {
+      if(bends && span>.1 && Math.abs(rise)>Math.max(.22,.36*span)) {
+        bends--;
         for(let k=1;k<8;k++) {
           const f=k/8;
           p[n++]=x+dx*f;p[n++]=y+rise*f+4*f*(1-f)*(.17+Math.abs(rise)*.57);p[n++]=z+dz*f;
@@ -141,7 +144,7 @@ const ring=(r,inner=0)=>new T.RingGeometry(inner,r,32).rotateX(-Math.PI/2);
 export class WorldRoutes {
   constructor(scene) {
     this.group=new T.Group();scene.add(this.group);
-    this.lines=[new Ribbon(this.group,RED,0xff485c,128),new Ribbon(this.group,BLUE,0x88ffff,16),
+    this.lines=[new Ribbon(this.group,RED,0xff485c,160),new Ribbon(this.group,BLUE,0x88ffff,16),
       new Ribbon(this.group,SKY,0x2cdfff,16)];
     this.dots=add(this.group,new T.InstancedMesh(new T.SphereGeometry(.072,8,5),
       new T.MeshBasicMaterial({toneMapped:false,transparent:true,depthWrite:false}),384),6);
@@ -181,47 +184,56 @@ export class WorldRoutes {
 }
 
 const red='#ff526a', cyan='#42f3ff', gold='#ffc35b';
+const REACH=18, HALF=110;   // metres from the player to the map's edge, and that distance on screen
 export class Minimap {
   constructor(canvas) {
     this.canvas=canvas;
     this.ctx=canvas.getContext('2d');
     canvas.width=canvas.height=480;
-    this.base=document.createElement('canvas');this.base.width=this.base.height=480;
+    this.base=document.createElement('canvas');
+    this.scale=HALF/REACH;
     this.lastDraw=-Infinity;
   }
 
+  // The whole court is painted once. Each frame copies the part around the player.
   terrain(arena) {
     this.arena=arena;
-    const s=this.scale=220/Math.max(arena.width,arena.depth), g=this.base.getContext('2d');
-    g.setTransform(2,0,0,2,240,240); g.clearRect(-120,-120,240,240);
-    g.lineWidth=1; g.strokeStyle='#59748a'; g.strokeRect(-110,-110,220,220);
-    for(let i=-5;i<=5;i++) {
-      g.strokeStyle=i?'#223343':'#344757';
-      g.beginPath(); g.moveTo(i*19,-110); g.lineTo(i*19,110); g.moveTo(-110,i*19); g.lineTo(110,i*19); g.stroke();
-    }
-    for (const o of arena.obstacles) {
+    const s=this.scale, g=this.base.getContext('2d'), w=arena.halfW*s,h=arena.halfD*s;
+    this.base.width=Math.ceil(4*w)+8;this.base.height=Math.ceil(4*h)+8;
+    g.setTransform(2,0,0,2,this.base.width/2,this.base.height/2);
+    g.fillStyle='#0d1622';g.fillRect(-w,-h,2*w,2*h);
+    g.lineWidth=1;g.strokeStyle='#1d2c3b';
+    for(let i=-arena.halfW+4;i<arena.halfW;i+=4) {g.beginPath();g.moveTo(i*s,-h);g.lineTo(i*s,h);g.stroke();}
+    for(let i=-arena.halfD+4;i<arena.halfD;i+=4) {g.beginPath();g.moveTo(-w,i*s);g.lineTo(w,i*s);g.stroke();}
+    g.lineWidth=2;g.strokeStyle='#7fa3bd';g.strokeRect(-w,-h,2*w,2*h);g.lineWidth=1;
+    // Low things first, so a bridge is drawn over what passes under it.
+    for (const o of [...arena.obstacles].sort((a,b)=>a.y_top-b.y_top)) {
       const w=o.sx*s,h=Math.max(2,o.sz*s);
       g.save(); g.translate(o.x*s,o.z*s); g.rotate(o.yaw);
-      g.fillStyle=({bar:'#ffc357',box:'#d6924a',wall:'#879fb5',pillar:'#adbfcd',
-                    deck:'#527798',ramp:'#355776',bridge:'#223b54',stair_block:'#527798'})[o.kind];
+      g.fillStyle=({bar:'#ffc357',box:'#d6924a',wall:'#9fb4c8',pillar:'#adbfcd',
+                    deck:'#527798',ramp:'#355776',bridge:'#3d617f',stair_block:'#456885'})[o.kind];
       g.strokeStyle=o.kind==='ramp'?'#93c9ed':'#82a6cc';
       if (o.radius) {
         g.beginPath(); g.arc(0,0,o.radius*s,0,Math.PI*2); g.fill();
       } else {
         g.fillRect(-w/2,-h/2,w,h);
         if (['ramp','deck','bridge','stair_block'].includes(o.kind)) {
-          if (o.pass_under) g.setLineDash([3,2]);
+          if (o.pass_under) g.setLineDash([4,3]);
           g.strokeRect(-w/2,-h/2,w,h);
           if (o.kind==='ramp') {
             g.strokeStyle='#e1f5ff';
             g.scale(1,o.ramp_dir==='+z'?1:-1);
-            for (let y=-h*.32;y<h*.4;y+=9) {
-              g.beginPath(); g.moveTo(-4,y-1);g.lineTo(0,y+2);g.lineTo(4,y-1);g.stroke();
+            for (let y=-h*.32;y<h*.4;y+=10) {
+              g.beginPath(); g.moveTo(-5,y-2);g.lineTo(0,y+2);g.lineTo(5,y-2);g.stroke();
             }
           }
         }
       }
       g.restore();
+    }
+    for (const [x,,z,r] of arena.pads) {
+      g.lineWidth=2;g.strokeStyle=cyan;g.beginPath();g.arc(x*s,z*s,r*s,0,Math.PI*2);g.stroke();
+      g.fillStyle=cyan;g.beginPath();g.arc(x*s,z*s,2,0,Math.PI*2);g.fill();
     }
   }
 
@@ -230,8 +242,12 @@ export class Minimap {
     else if(clock-this.lastDraw<1/30-1e-6)return;
     this.lastDraw=clock;
     const {chase,forks,intercept,features,yaw}=plan,me=view[plan.role],g=this.ctx,s=this.scale;
-    g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,480,480); g.drawImage(this.base,0,0);
-    g.setTransform(2,0,0,2,240,240); g.lineCap=g.lineJoin='round';
+    const edge=2*HALF, ox=me.x*s,oz=me.z*s;
+    g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,480,480);
+    g.save();g.beginPath();g.rect(240-edge,240-edge,2*edge,2*edge);g.clip();
+    g.drawImage(this.base,240-this.base.width/2-2*ox,240-this.base.height/2-2*oz);
+    // From here on the player is the centre and one unit is half a pixel of the canvas.
+    g.setTransform(2,0,0,2,240-2*ox,240-2*oz); g.lineCap=g.lineJoin='round';
     const dot=(x,z,r,color,fill=true)=>{
       g.beginPath(); g.arc(x,z,r,0,Math.PI*2);
       if (fill) {g.fillStyle=color; g.fill();}
@@ -240,13 +256,12 @@ export class Minimap {
     const line=(x,z,u,v,c,w=1)=>{
       g.strokeStyle=c; g.lineWidth=w; g.beginPath();g.moveTo(x,z);g.lineTo(u,v);g.stroke();
     };
-    g.save(); g.beginPath();g.rect(-110,-110,220,220);g.clip();
-    g.beginPath();g.moveTo(me.x*s,me.z*s);
-    g.arc(me.x*s,me.z*s,42,yaw-.95,yaw+.95);
+    g.beginPath();g.moveTo(ox,oz);
+    g.arc(ox,oz,52,yaw-.95,yaw+.95);
     g.fillStyle='#bcfaff20';g.fill();
     features.clearance_rays_8.forEach((v,i)=>{
       const a=yaw+i*Math.PI/4, x=(me.x+Math.cos(a)*v)*s,z=(me.z+Math.sin(a)*v)*s;
-      line(me.x*s,me.z*s,x,z,'#cbf8ff73',.8);
+      line(ox,oz,x,z,'#cbf8ff55',.8);
       dot(x,z,1.4,v<1?gold:'#b7e9ff');
     });
     [forks[1],forks[0],chase].forEach((path,i)=>{
@@ -260,19 +275,24 @@ export class Minimap {
       for (let j=1;j<path.length;j++) {
         const [x,y,z]=path[j], prev=path[j-1];
         if (y-prev[1]>.4) dot(x*s,z*s,3.5,gold,false);
-        else if (!(j%3)) dot(x*s,z*s,1.6,color);
       }
     });
     dot(intercept[0]*s,intercept[2]*s,6+Math.sin(clock*6)*1.8,gold,false);
     dot(intercept[0]*s,intercept[2]*s,1.8,gold);
     for(const a of [view.tagger,view.runner]) {
-      const x=a.x*s, z=a.z*s, color=a===view.runner?cyan:red;
-      line(x,z,x+.34*a.vx*s,z+.34*a.vz*s,'#fff',1.5);
-      dot(x,z,6,'#07101d'); dot(x,z,4.4,color);
+      const color=a===view.runner?cyan:red, dx=a.x*s-ox,dz=a.z*s-oz;
+      // Someone outside the map waits on its edge, in the right direction.
+      const far=Math.max(Math.abs(dx),Math.abs(dz))/(HALF-9), x=ox+dx/Math.max(1,far), z=oz+dz/Math.max(1,far);
+      if(far<=1)line(x,z,x+.3*a.vx*s,z+.3*a.vz*s,'#fff',1.5);
+      dot(x,z,6.5,'#07101d'); dot(x,z,5,color);
+      if(far>1) {
+        g.save();g.translate(x,z);g.rotate(Math.atan2(dz,dx));
+        g.beginPath();g.moveTo(9,0);g.lineTo(5,-4);g.lineTo(5,4);g.fillStyle=color;g.fill();g.restore();
+      }
       if (a===me) {
-        dot(x,z,7.6,'#fff',false);
+        dot(x,z,8,'#fff',false);
         g.save();g.translate(x,z);g.rotate(yaw);
-        g.beginPath();g.moveTo(14,0);g.lineTo(9,-3.3);g.lineTo(9,3.3);g.fillStyle='#fff';g.fill();g.restore();
+        g.beginPath();g.moveTo(15,0);g.lineTo(10,-3.6);g.lineTo(10,3.6);g.fillStyle='#fff';g.fill();g.restore();
       }
     }
     g.restore();

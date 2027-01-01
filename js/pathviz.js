@@ -14,7 +14,7 @@ function obstacle(o) {
   const slope = o.kind==='ramp' ? (o.ramp_dir==='+z' ? 1 : -1)*(o.y_top-o.rise_from)/o.sz : 0;
   const mid = slope ? (o.y_top+o.rise_from)/2 : o.y_top;
   return {...o, c,s,w,d,
-    top(z) { return mid+(z-o.z)*slope; },
+    top(x,z) { return mid+((z-o.z)*c-(x-o.x)*s)*slope; },
     gap(x,z) {
       const dx=x-o.x, dz=z-o.z;
       if (o.radius) return Math.hypot(dx,dz)-o.radius;

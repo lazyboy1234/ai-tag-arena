@@ -83,7 +83,7 @@ export class ArenaRenderer {
     r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.22;
     const scene = this.scene = new THREE.Scene();
     scene.background = new THREE.Color(0x060910);
-    scene.fog = new THREE.Fog(0x060910, 26, 62);
+    scene.fog = new THREE.Fog(0x1a3048, 40, 135);
     const pmrem = new THREE.PMREMGenerator(r), room = lightRoom(), lit = pmrem.fromScene(room, 0.02);
     scene.environment = lit.texture;
     // Only the finished reflection map is ever read again.
@@ -93,7 +93,7 @@ export class ArenaRenderer {
     gl.deleteFramebuffer(spent.__webglFramebuffer); gl.deleteRenderbuffer(spent.__webglDepthbuffer);
     scene.environmentIntensity = 0.62;
 
-    scene.add(new THREE.HemisphereLight(0xa9cdf5, 0x121a26, 0.75));
+    scene.add(new THREE.HemisphereLight(0xb4d3f7, 0x2b3a50, 1.05));
     const key = this.key = new THREE.DirectionalLight(0xfff1de, 2.7);
     key.castShadow = true;
     const phone = Math.min(window.innerWidth, window.innerHeight) < 600;
@@ -124,19 +124,19 @@ export class ArenaRenderer {
   backdrop(scene) {
     const c = document.createElement('canvas'); c.width = c.height = 128;   // one repeat of the grid
     const g = c.getContext('2d');
-    g.fillStyle = '#0a0f18'; g.fillRect(0, 0, 128, 128);
+    g.fillStyle = '#16202e'; g.fillRect(0, 0, 128, 128);
     for (let k = 0; k < 8; k++) {
       g.fillStyle = k % 8 ? 'rgba(120,160,200,0.055)' : 'rgba(120,170,215,0.14)';
       g.fillRect(k * 16, 0, 1, 128); g.fillRect(0, k * 16, 128, 1);
     }
-    const map = new THREE.CanvasTexture(c); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(84, 84);
+    const map = new THREE.CanvasTexture(c); map.wrapS = map.wrapT = THREE.RepeatWrapping; map.repeat.set(210, 210);
     map.colorSpace = THREE.SRGBColorSpace; map.anisotropy = 8;
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(240, 240, 96, 96), new THREE.MeshStandardMaterial({ map, roughness: 0.85, envMapIntensity: 0.3 }));
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(600, 600, 24, 24), new THREE.MeshLambertMaterial({ map }));
     floor.rotation.x = -Math.PI / 2; floor.position.y = -0.17; floor.receiveShadow = true;
     scene.add(floor);
     const dust = new Float32Array(420 * 3);
     let s = 7; const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-    for (let k = 0; k < 420; k++) { dust[k * 3] = (rnd() - 0.5) * 44; dust[k * 3 + 1] = rnd() * 9; dust[k * 3 + 2] = (rnd() - 0.5) * 44; }
+    for (let k = 0; k < 420; k++) { dust[k * 3] = (rnd() - 0.5) * 70; dust[k * 3 + 1] = rnd() * 9; dust[k * 3 + 2] = (rnd() - 0.5) * 70; }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(dust, 3));
     this.dust = new THREE.Points(geo, new THREE.PointsMaterial({ map: softDot(), color: 0x9cc9ee, size: 0.075, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.dust.frustumCulled = false;
