@@ -108,7 +108,7 @@ dd{margin:3px 0 0;font-size:15px}
 .view{top:20px;gap:8px;padding:7px 13px}
 .view button{pointer-events:auto;background:none;border:none;padding:3px;font:inherit;color:#c2d5e7}
 #keys{bottom:20px}
-#tip{bottom:138px;font-size:15px;color:var(--accent);border-color:var(--accent)}
+#tip{bottom:186px;font-size:15px;color:var(--accent);border-color:var(--accent)}
 #tip:empty{display:none}
 kbd{background:#bbd8ff16;border:1px solid #bedcf642;color:white;font:12px var(--mono);padding:2px 5px;border-radius:4px}
 body:not([data-role=tagger]) #dive,body[data-role=watch] #keys{display:none}
@@ -221,21 +221,21 @@ body[data-role=tagger] #threat b{border-color:var(--blue)}
   #stick,#moves{position:absolute;bottom:max(64px,env(safe-area-inset-bottom));pointer-events:auto}
   #stick{left:max(16px,env(safe-area-inset-left));width:clamp(94px,28vw,136px);aspect-ratio:1;border-radius:50%;border:1px solid #e6f4ff70;background:#060e208a;display:grid;place-items:center}
   #stick i{width:39%;aspect-ratio:1;border-radius:50%;background:#ecfaff7a;border:2px solid var(--accent);pointer-events:none}
-  #swipe{position:absolute;left:50%;transform:translateX(-50%);top:60%;background:#090d14b8;padding:5px 9px;border-radius:5px}
+  #swipe{position:absolute;left:50%;transform:translateX(-50%);top:53%;background:#090d14b8;padding:5px 9px;border-radius:5px}
   #moves{right:max(16px,env(safe-area-inset-right));display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;width:166px}
   #moves button{font:12px var(--mono);padding:0;min-width:49px;height:45px;color:#fff;border-radius:16px;background:#0c172bd6;border:1px solid #cfebff80}
   #moves [data-code=Space]{width:76px;color:var(--accent);border-color:currentColor}
   #moves button:active{background:var(--accent);color:#060910}
   .view{top:auto;bottom:max(10px,env(safe-area-inset-bottom));padding:0 8px;gap:8px}
   .view button{font-size:12px;padding:12px 5px}
-  #tip{bottom:34%;font-size:12px;padding:7px 10px}
+  #tip{bottom:calc(34% + 26px);font-size:12px;padding:7px 10px}
   #gauge{width:120px}
   #threat svg{width:68px}
 }
 @media(pointer:coarse) and (orientation:landscape){
   #stick,#moves{bottom:max(12px,env(safe-area-inset-bottom))}
   #stick{width:min(28vh,132px)}
-  #swipe{top:61%}
+  #swipe{top:55%}
   #tip{bottom:24%}
   .scoreboard{transform:scale(.62);left:max(8px,env(safe-area-inset-left))}
   #mapbox{transform:scale(.56);right:max(8px,env(safe-area-inset-right))}
