@@ -15,18 +15,18 @@ const arenas=[
   ['mega_chase','Mega Chase','54 m'], ['rooftop_park','Rooftop Park','56 m'], ['pro_compound','Pro Compound','52 m']
 ];
 const roles=[
-  ['runner','Runner','Stay free for 30 seconds. Cyan paths are your best ways out.'],
-  ['tagger','Tagger','Catch the runner in 30 seconds. The red path is the fastest way there.'],
+  ['runner','Runner','Last 30 seconds. Running burns stamina, so rest when clear. Cyan paths lead out.'],
+  ['tagger','Tagger','Tag them in 30 seconds. Strike when their stamina runs out. Red is the fastest path.'],
   ['watch','Watch AI vs AI','Watch both agents play the selected level.']
 ];
-// Measured over 360 rounds a side. `time` is mean seconds: how soon the tagger catches practice runners, how long the runner lasts.
+// Measured with stamina over 360 rounds a side. `time` is mean seconds: how soon the tagger catches practice runners, how long the runner lasts.
 // `caught` is the share of those rounds that ended in a tag, `hours` the play time each side was trained on.
 const levels=[
-  {id:'1',name:'Rookie',heat:{tagger:2,runner:0},hours:{tagger:137,runner:137},time:{tagger:22,runner:11},caught:{tagger:57,runner:100}},
-  {id:'2',name:'Chaser',heat:{tagger:1,runner:0},hours:{tagger:137,runner:580},time:{tagger:15,runner:15},caught:{tagger:85,runner:91}},
-  {id:'3',name:'Hunter',heat:{tagger:0,runner:0},hours:{tagger:580,runner:717},time:{tagger:10,runner:22},caught:{tagger:98,runner:55}},
-  {id:'4',name:'Expert',heat:{tagger:0,runner:0},hours:{tagger:990,runner:990},time:{tagger:8,runner:28},caught:{tagger:99,runner:19}},
-  {id:'5',name:'Final',heat:{tagger:0,runner:.35},hours:{tagger:7270,runner:8690},time:{tagger:7,runner:30},caught:{tagger:99,runner:3}}
+  {id:'1',name:'Rookie',heat:{tagger:4,runner:0},hours:{tagger:137,runner:137},time:{tagger:22,runner:11},caught:{tagger:60,runner:100}},
+  {id:'2',name:'Chaser',heat:{tagger:2.5,runner:0},hours:{tagger:137,runner:580},time:{tagger:16,runner:15},caught:{tagger:80,runner:93}},
+  {id:'3',name:'Hunter',heat:{tagger:2.5,runner:1.5},hours:{tagger:580,runner:990},time:{tagger:10,runner:20},caught:{tagger:97,runner:77}},
+  {id:'4',name:'Expert',heat:{tagger:0,runner:0},hours:{tagger:990,runner:990},time:{tagger:8,runner:27},caught:{tagger:98,runner:33}},
+  {id:'5',name:'Final',heat:{tagger:0,runner:.35},hours:{tagger:7530,runner:12520},time:{tagger:6,runner:30},caught:{tagger:99,runner:3}}
 ];
 const facts=level=>{
   if(state.role==='watch')return ['','Trained on '+level.hours.tagger.toLocaleString('en-US')+' hours of play.'];
@@ -273,6 +273,9 @@ const actions={Space:'vault',KeyC:'slide',ShiftLeft:'slide',ShiftRight:'slide',K
 function press(k) {
   keys.add(k);
   if(actions[k])queue.set(actions[k],k==='Space'?1:9);
+  // A juke or a dive needs breath. Shake the bar instead of doing nothing.
+  if((k==='KeyE' || k==='KeyF') && match.human && shot.view[match.human].winded)
+    $('gauge').animate([0,-7,7,-4,4,0].map(x=>({transform:getComputedStyle($('gauge')).transform+' translateX('+x+'px)'})),220);
 }
 const touch=touchControls(stage,(x,y)=>{if(canLook())turn(x*2.2,y*2.2);},press,k=>keys.delete(k));
 addEventListener('keydown',e=>{
@@ -376,7 +379,7 @@ function threat(v,words) {
   if(words) {
     const behind=front<-.27, dir=Math.abs(side)<.20?'':side>0?'right':'left';
     const label=(behind?'behind ':'')+dir;
-    const text=shot.plan.features.straight_dist.toFixed(1)+' m '+label.trim();
+    const text=shot.plan.features.straight_dist.toFixed(1)+' m '+label.trim()+(other.winded?', winded':'');
     if(threatText.textContent!==text)threatText.textContent=text;
   }
   const x=court.width/2,y=court.height/2;
@@ -384,6 +387,18 @@ function threat(v,words) {
   const w=x-144,h=y-155;
   const radius=Math.min(Math.max(12,w)/Math.max(.01,Math.abs(side)),Math.max(12,h)/Math.max(.01,Math.abs(front)));
   point(x+side*radius,Math.max(y-front*radius, Math.abs(side)>.6 ? Math.min(400,y) : 85),angle,-(31+side*side*69));
+}
+// The other athlete's stamina floats over their head.
+const foe=$('foe'),foeFill=foe.firstElementChild,spot={x:0,y:0,away:0};
+const gasState=a=>a.winded?'winded':a.stamina<.3?'low':'ok';
+function rival(v,words) {
+  const a=shot.role==='runner'?v.tagger:v.runner;
+  const seen=shot.mode!=='overhead' && court.locate(a.x,a.y+(a.pose===4||a.pose===5?1.3:2.12),a.z,spot);
+  if(foe.hidden===seen)foe.hidden=!seen;
+  if(!seen)return;
+  foe.style.transform='translate('+spot.x.toFixed(1)+'px,'+spot.y.toFixed(1)+'px) translate(-50%,-50%) scale('+clamp(8/spot.away,.6,1.2).toFixed(3)+')';
+  if(!words)return;
+  foe.dataset.gas=gasState(a);foeFill.style.transform='scaleX('+a.stamina.toFixed(3)+')';
 }
 // Moves finished layers only. Nothing is laid out or painted again.
 function point(x,y,angle,offset) {
@@ -409,7 +424,7 @@ function hud(v) {
   map.draw(match.arena,v,shot.plan,court.clock);
   // The arrow follows every frame. Numbers change 15 times a second, as fast as anyone can read them.
   const words=!(match.tick-shot.hudTick<4) || shot.hudMode!==shot.mode || match.finished;
-  threat(v,words);
+  threat(v,words);rival(v,words);
   if(!words)return;
   shot.hudTick=match.tick;shot.hudMode=shot.mode;
   const {tier,features:f,me}=shot.plan;
@@ -419,13 +434,15 @@ function hud(v) {
   show('move',me.pose===7 && me.y>me.surface+.006?'Jump':!me.pose && Math.hypot(me.vx,me.vz)<.4?'Ready':poses[me.pose]);
   const speed=Math.hypot(me.vx,me.vz);
   show('speed',speed.toFixed(1));
-  $('flow').style.transform='scaleX('+clamp(speed/12,0,1).toFixed(3)+')';
+  const {stamina,winded}=v[shot.role];
+  $('gas').style.transform='scaleX('+stamina.toFixed(3)+')';
+  $('gauge').dataset.gas=gasState(v[shot.role]);show('breath',winded?'Winded':'Stamina');
   $('gauge').dataset.fast=String(speed>9);
   show('camera',VIEWS[MODES.indexOf(shot.mode)]);
   $('reticle').hidden=shot.mode==='overhead';
   lockHint();
-  let prompt='';
-  if (match.human && !me.pose && match.cooldown(match.human)<=0) {
+  let prompt=match.human && winded?(speed<.4?'Catching your breath':'Winded  /  Stop to recover'):'';
+  if (match.human && !winded && !me.pose && match.cooldown(match.human)<=0) {
     if (match.human==='tagger' && f.straight_dist<2.6) prompt='F  /  Dive';
     const dx=Math.cos(shot.look.yaw), dz=Math.sin(shot.look.yaw);
     for (const o of shot.planner.objects) {

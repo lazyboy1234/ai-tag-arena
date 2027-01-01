@@ -97,7 +97,7 @@ export class Hands {
   }
 
   draw(renderer,aspect,role,motion,baseFov) {
-    const {phase,run,slide,vault,dive,roll,air,lift,spring,wall,climb,ledge,eye}=motion;
+    const {phase,run,slide,vault,dive,roll,air,lift,spring,wall,climb,ledge,eye,heave}=motion;
     // An independent lens avoids fisheye stretch or pulsing when running.
     // Widen slightly at high settings, not in direct proportion to world FOV.
     // A tall phone screen needs a wider lens still, or the arms fill the middle of it.
@@ -117,7 +117,7 @@ export class Hands {
       const float=air*(1-vault)*(1-dive)*(1-climb)*(1-Math.abs(wall)*.7);
       const open=Math.max(plant,reach,slide*.72,float*(.46-.24*lift),skim*.95,climb*.62);
       wrist.position.set(s*(.266-.026*swing-.116*reach-.075*plant+.018*slide+.022*float+.075*skim-.085*climb)*fit,
-        (-.223+.027*swing-.053*slide-.055*plant+.082*reach+roll*.09*s+.032*float+.028*lift*(1-climb)-.22*spring+.135*skim+(.06+rise)*climb)*drop,
+        (-.223+.027*swing-.053*slide-.055*plant+.082*reach+roll*.09*s+.032*float+.028*lift*(1-climb)-.22*spring+.011*heave+.135*skim+(.06+rise)*climb)*drop,
         -.394-.036*swing-.085*plant-.115*reach-.025*slide-.039*float-.11*skim-.10*climb);
       sleeve.rotation.set(.7+.09*swing-.15*plant+.25*skim,.44*s*fit,.02,'YXZ');
       palm.rotation.set(.27+.12*swing-.90*plant+.14*lift*(1-climb)-.23*reach+.05*slide+.55*skim-.55*climb,.28-.18*reach-.2*skim,-.80+.64*open-.75*skim,'YXZ');

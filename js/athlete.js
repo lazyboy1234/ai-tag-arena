@@ -145,6 +145,7 @@ export class Rig {
     this.look = new Spring(3.2, 1);
     this.level = new Spring(7, 1); this.level.set([s.surface]);
     this.sink = new Spring(6, 1);
+    this.puff = new Spring(1.6, 1);
     this.weight = Object.fromEntries(LAYERS.map((k) => [k, new Spring(RATE[k], 1)]));
     this.since = Object.fromEntries(LAYERS.map((k) => [k, 0]));
     this.land = 9; this.impact = 0; this.pose = 0; this.side = 1; this.vaultSide = 1; this.wallSide = 1;
@@ -206,13 +207,15 @@ export class Rig {
     const swingAt = (offset) => frac(this.phase + offset);
     const p0 = swingAt(0), beat = Math.cos(TAU * (p0 - 0.95));
     const breathe = Math.sin(this.clock * 2.1);
+    // Winded: bent over, shoulders heaving.
+    const puff = this.puff.to([s.winded ? 1 : 0], dt)[0], heave = puff * (0.20 + 0.05 * Math.sin(this.clock * 7.5));
     const bob = -Math.cos(2 * TAU * (p0 - duty / 2)) * 0.032 * run;
 
     // Gait layer, in body space with the origin under the hips.
     const hipY = mix(0.905 + breathe * 0.006, 0.885, run) + bob - crouch - Math.abs(roll) * 0.10;
     let body = {
       hip: [Math.sin(roll) * 0.20, hipY, run * 0.02],
-      pitch: 0.05 + 0.17 * Math.min(1, fast) + drive + crouch * 1.5, roll, yaw: 0,
+      pitch: 0.05 + 0.17 * Math.min(1, fast) + drive + crouch * 1.5 + heave, roll, yaw: 0,
       twist: 0.17 * beat * run, turn: 0.23 * beat * run,
     };
     const wide = Math.sin(roll) * 0.17;

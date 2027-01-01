@@ -101,6 +101,9 @@ export class Match {
     a.landing = c[o + 13];
     a.handX = c[o + 16]; a.handZ = c[o + 17]; a.handY = c[o + 18];   // on a wall: its outward side and ledge height
     a.flow = c[o + 15];
+    // Stamina runs 1 to 0. Below zero the athlete is winded and the bar refills from -1.
+    const gas = c[o + 28];
+    a.winded = gas < 0; a.stamina = a.winded ? gas + 1 : gas;
     return a;
   }
 

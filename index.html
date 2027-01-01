@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Parkour Tag | First-person AI challenge</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="styles.css?v=2798d7c9">
+<link rel="stylesheet" href="styles.css?v=311e9e4d">
 <link rel="preload" as="font" type="font/woff2" href="fonts/montserrat.woff2" crossorigin>
-<link rel="preload" as="fetch" href="courts/mega_chase.wasm?v=2798d7c9" crossorigin>
-<link rel="preload" as="fetch" href="courts/mega_chase.routes?v=2798d7c9" crossorigin>
-<link rel="preload" as="fetch" href="brains/1-tagger.bin?v=2798d7c9" crossorigin>
-<link rel="preload" as="fetch" href="brains/1-runner.bin?v=2798d7c9" crossorigin>
-<script type="module" src="app/game.js?v=2798d7c9"></script>
+<link rel="preload" as="fetch" href="courts/mega_chase.wasm?v=311e9e4d" crossorigin>
+<link rel="preload" as="fetch" href="courts/mega_chase.routes?v=311e9e4d" crossorigin>
+<link rel="preload" as="fetch" href="brains/1-tagger.bin?v=311e9e4d" crossorigin>
+<link rel="preload" as="fetch" href="brains/1-runner.bin?v=311e9e4d" crossorigin>
+<script type="module" src="app/game.js?v=311e9e4d"></script>
 </head>
 <body data-screen="menu" data-role="runner">
 <canvas id="stage" aria-label="3D parkour court"></canvas>
@@ -71,7 +71,8 @@
     </div>
   </div>
   <div id="reticle"></div>
-  <div id="gauge" aria-label="Speed"><b id="speed">0.0</b><small>m/s</small><span><i id="flow"></i></span></div>
+  <div id="gauge" aria-label="Stamina and speed"><em id="breath">Stamina</em><div><b id="speed">0.0</b><small>m/s</small></div><span><i id="gas"></i></span></div>
+  <div id="foe" aria-hidden="true" hidden><i></i></div>
   <div id="threat" hidden><svg width="120" height="44" viewBox="0 0 120 44"><path d="M5 39 Q60 -2 115 39 Q60 12 5 39" fill="currentColor"/></svg><b></b></div>
   <div id="tip"></div>
   <div id="keys">

@@ -16,7 +16,7 @@ export const VIEWS=['First person','Chase cam','Overhead'];
 
 export function motion() {
   return {rush:0,wall:0,climb:0,ledge:0,slide:0,vault:0,dive:0,roll:0,phase:0,run:0,eye:1.62,bob:0,air:0,lift:0,
-    spring:0,velocity:0,prevY:0,prevVy:0,jump:0,kick:0};
+    spring:0,velocity:0,prevY:0,prevVy:0,jump:0,kick:0,tired:0,breath:0,heave:0};
 }
 
 // Dynamics are integrated exactly once per 60 Hz action. The display samples
@@ -50,14 +50,17 @@ export function animate(m,a,strafe,dt,turn=0,yaw=a.yaw) {
   if (launch) m.velocity-=.82;
   m.velocity+=(-410*m.spring-22*m.velocity)*dt;
   m.spring+=m.velocity*dt;
+  // Heavy breathing, from the last quarter of the stamina bar on.
+  m.tired=ease(m.tired,a.winded?1:.6*clamp(1-4*a.stamina,0,1),3,dt);
+  m.breath+=dt*(5+3*m.tired);m.heave=m.tired*Math.sin(m.breath);
   const rise=a.y-m.prevY;
   if (rise>.17 && a.vy===0) m.spring-=Math.min(.31,rise-.1);
   m.prevY=a.y; m.prevVy=a.vy;
-  m.bob=.024*m.run*Math.sin(m.phase*2)*(1-m.slide)*Math.max(1-m.air,Math.abs(m.wall))*(1-m.dive)+m.spring;
+  m.bob=.024*m.run*Math.sin(m.phase*2)*(1-m.slide)*Math.max(1-m.air,Math.abs(m.wall))*(1-m.dive)+m.spring+.013*m.heave;
   m.eye=1.62-.94*m.slide+.08*m.vault-.76*m.dive+m.bob;
 }
 
-const BODY_KEYS=['rush','wall','climb','ledge','slide','vault','dive','roll','phase','run','eye','air','lift','spring','kick'];
+const BODY_KEYS=['rush','wall','climb','ledge','slide','vault','dive','roll','phase','run','eye','air','lift','spring','kick','heave'];
 const ACTOR_KEYS=['x','y','z','vx','vy','vz','yaw','bank','surface','landing','handX','handY','handZ','flow'];
 export function interpolate(shot,alpha) {
   const {view,prevView,renderView,body,prevBody,display,look}=shot;
@@ -65,7 +68,7 @@ export function interpolate(shot,alpha) {
     const a=prevView[role],b=view[role],out=renderView[role];
     // The motor stores continuous (unwrapped) yaw.
     for(const key of ACTOR_KEYS) out[key]=lerp(a[key],b[key],alpha);
-    out.pose=b.pose;
+    out.pose=b.pose;out.stamina=b.stamina;out.winded=b.winded;
   }
   for(const key of BODY_KEYS) display[key]=lerp(prevBody[key],body[key],alpha);
   // Only fixed-step keyboard/AI heading and the Q glance are interpolated.
@@ -234,6 +237,15 @@ export class Court extends ArenaRenderer {
     ring.quaternion.setFromUnitVectors(FLAT,this.probe.set(-g.gx,1,-g.gz).normalize());
     ring.material.opacity=!menu && this.shot.role===role ? .95 : .42;
     ring.visible=Math.abs(g.h-a.surface)<.4;
+  }
+
+  // Where a point of the court sits on the page, and how far away it is. False when it is behind the camera.
+  locate(x,y,z,out) {
+    const p=this.probe.set(x,y,z).applyMatrix4(this.camera.matrixWorldInverse);
+    if(p.z>-.6)return false;
+    out.away=-p.z;p.applyMatrix4(this.camera.projectionMatrix);
+    out.x=(p.x+1)*this.width/2;out.y=(1-p.y)*this.height/2;
+    return Math.abs(p.x)<1 && Math.abs(p.y)<1.1;
   }
 
   draw(match,view,dt,shot,menu) {

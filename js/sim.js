@@ -1,8 +1,8 @@
 // The compiled 60 Hz court. Physics, route search and the bots run inside WASM.
-const BRAIN = 106398, EYES = 271, LOG = 622;
+const BRAIN = 107422, EYES = 275, LOG = 622;
 export const PATH = 160, FORK = 16;
 
-// Half floats keep a brain at 213 KB. WASM works in full floats.
+// Half floats keep a brain at 215 KB. WASM works in full floats.
 const scratch = new DataView(new ArrayBuffer(4));
 function half(h) {
   const sign = (h & 0x8000) << 16, power = h >> 10 & 31, rest = h & 1023;
