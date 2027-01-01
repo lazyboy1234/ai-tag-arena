@@ -17,6 +17,8 @@ const get = async (file) => {
   return r;
 };
 
+// Every round starts with the two on opposite sides: this share of the court's width apart, or more.
+const FAR = .82;
 export class Match {
   constructor(env) {
     this.env = env; this.arena = env.arena;
@@ -34,7 +36,7 @@ export class Match {
     this.env.setBrains(human === 'tagger' ? null : tagger, human === 'runner' ? null : runner);
     this.human = human;
     if (spawn) this.env.start(...spawn);
-    else this.env.spawn(seed, ...(human ? [10, 17] : [7, 17]));   // people start with some room
+    else this.env.spawn(seed, FAR * this.arena.size, 2 * this.arena.size);
     this.cur.set(this.env.state); this.prev.set(this.cur);
     this.bout = Match.count = (Match.count ?? 0) + 1;
     this.frozen = false; this.fx.length = this.events.length = 0;
