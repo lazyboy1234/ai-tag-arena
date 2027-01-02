@@ -192,117 +192,78 @@ export class WorldRoutes {
 }
 
 const red='#ff526a', cyan='#42f3ff', gold='#ffc35b';
-const REACH=18, HALF=110;   // metres from the player to the map's edge, and that distance on screen
+const SIDE=480;   // canvas pixels. The whole court always fits.
 export class Minimap {
   constructor(canvas) {
     this.canvas=canvas;
     this.ctx=canvas.getContext('2d');
-    canvas.width=canvas.height=480;
+    canvas.width=canvas.height=SIDE;
     this.base=document.createElement('canvas');
-    this.scale=HALF/REACH;
     this.lastDraw=-Infinity;
   }
 
-  // The whole court is painted once. Each frame copies the part around the player.
+  // The court is painted once and copied under the players every frame.
   terrain(arena) {
     this.arena=arena;
-    const s=this.scale, g=this.base.getContext('2d'), w=arena.halfW*s,h=arena.halfD*s;
-    this.base.width=Math.ceil(4*w)+8;this.base.height=Math.ceil(4*h)+8;
-    g.setTransform(2,0,0,2,this.base.width/2,this.base.height/2);
-    g.fillStyle='#0d1622';g.fillRect(-w,-h,2*w,2*h);
-    g.lineWidth=1;g.strokeStyle='#1d2c3b';
-    for(let i=-arena.halfW+4;i<arena.halfW;i+=4) {g.beginPath();g.moveTo(i*s,-h);g.lineTo(i*s,h);g.stroke();}
-    for(let i=-arena.halfD+4;i<arena.halfD;i+=4) {g.beginPath();g.moveTo(-w,i*s);g.lineTo(w,i*s);g.stroke();}
-    g.lineWidth=2;g.strokeStyle='#7fa3bd';g.strokeRect(-w,-h,2*w,2*h);g.lineWidth=1;
+    const s=this.scale=(SIDE/2-7)/2/Math.max(arena.halfW,arena.halfD), g=this.base.getContext('2d'), w=arena.halfW*s,h=arena.halfD*s;
+    this.base.width=this.base.height=SIDE;
+    g.setTransform(2,0,0,2,SIDE/2,SIDE/2);
+    g.fillStyle='#101b29';g.fillRect(-w,-h,2*w,2*h);
     // Low things first, so a bridge is drawn over what passes under it.
     for (const o of [...arena.obstacles].sort((a,b)=>a.y_top-b.y_top)) {
-      const w=o.sx*s,h=Math.max(2,o.sz*s);
+      const w=o.sx*s,h=Math.max(1.6,o.sz*s);
       g.save(); g.translate(o.x*s,o.z*s); g.rotate(o.yaw);
-      g.fillStyle=({bar:'#ffc357',box:'#d6924a',wall:'#9fb4c8',pillar:'#adbfcd',
-                    deck:'#527798',ramp:'#355776',bridge:'#3d617f',stair_block:'#456885'})[o.kind];
-      g.strokeStyle=o.kind==='ramp'?'#93c9ed':'#82a6cc';
+      g.fillStyle=({bar:'#d9a445',box:'#a87443',wall:'#8ba0b4',pillar:'#8ba0b4',
+                    deck:'#46688a',ramp:'#31506e',bridge:'#3a5b7a',stair_block:'#3f6080'})[o.kind];
       if (o.radius) {
-        g.beginPath(); g.arc(0,0,o.radius*s,0,Math.PI*2); g.fill();
+        g.beginPath(); g.arc(0,0,Math.max(1.6,o.radius*s),0,Math.PI*2); g.fill();
       } else {
         g.fillRect(-w/2,-h/2,w,h);
-        if (['ramp','deck','bridge','stair_block'].includes(o.kind)) {
-          if (o.pass_under) g.setLineDash([4,3]);
-          g.strokeRect(-w/2,-h/2,w,h);
-          if (o.kind==='ramp') {
-            g.strokeStyle='#e1f5ff';
-            g.scale(1,o.ramp_dir==='+z'?1:-1);
-            for (let y=-h*.32;y<h*.4;y+=10) {
-              g.beginPath(); g.moveTo(-5,y-2);g.lineTo(0,y+2);g.lineTo(5,y-2);g.stroke();
-            }
-          }
+        if (o.kind==='ramp') {
+          // One arrow up the slope.
+          g.strokeStyle='#b9d8ee';g.lineWidth=1.2;g.scale(1,o.ramp_dir==='+z'?1:-1);
+          g.beginPath();g.moveTo(-3,-1.6);g.lineTo(0,1.6);g.lineTo(3,-1.6);g.stroke();
         }
       }
       g.restore();
     }
     for (const [x,,z,r] of arena.pads) {
-      g.lineWidth=2;g.strokeStyle=cyan;g.beginPath();g.arc(x*s,z*s,r*s,0,Math.PI*2);g.stroke();
-      g.fillStyle=cyan;g.beginPath();g.arc(x*s,z*s,2,0,Math.PI*2);g.fill();
+      g.lineWidth=1.6;g.strokeStyle=cyan;g.beginPath();g.arc(x*s,z*s,Math.max(3,r*s),0,Math.PI*2);g.stroke();
     }
+    g.lineWidth=1.5;g.strokeStyle='#7fa3bd';g.strokeRect(-w,-h,2*w,2*h);
   }
 
   draw(arena,view,plan,clock) {
     if(this.arena!==arena)this.terrain(arena);
     else if(clock-this.lastDraw<1/30-1e-6)return;
     this.lastDraw=clock;
-    const {chase,forks,intercept,features,yaw}=plan,me=view[plan.role],g=this.ctx,s=this.scale;
-    const edge=2*HALF, ox=me.x*s,oz=me.z*s;
-    g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,480,480);
-    g.save();g.beginPath();g.rect(240-edge,240-edge,2*edge,2*edge);g.clip();
-    g.drawImage(this.base,240-this.base.width/2-2*ox,240-this.base.height/2-2*oz);
-    // From here on the player is the centre and one unit is half a pixel of the canvas.
-    g.setTransform(2,0,0,2,240-2*ox,240-2*oz); g.lineCap=g.lineJoin='round';
+    const {chase,forks,intercept,yaw}=plan,me=view[plan.role],g=this.ctx,s=this.scale;
+    g.setTransform(1,0,0,1,0,0); g.clearRect(0,0,SIDE,SIDE);
+    g.drawImage(this.base,0,0);
+    // From here on the middle of the court is the centre and one unit is half a pixel of the canvas.
+    g.setTransform(2,0,0,2,SIDE/2,SIDE/2); g.lineCap=g.lineJoin='round';
     const dot=(x,z,r,color,fill=true)=>{
       g.beginPath(); g.arc(x,z,r,0,Math.PI*2);
       if (fill) {g.fillStyle=color; g.fill();}
       else { g.strokeStyle=color; g.lineWidth=1.6; g.stroke(); }
     };
-    const line=(x,z,u,v,c,w=1)=>{
-      g.strokeStyle=c; g.lineWidth=w; g.beginPath();g.moveTo(x,z);g.lineTo(u,v);g.stroke();
-    };
-    g.beginPath();g.moveTo(ox,oz);
-    g.arc(ox,oz,52,yaw-.95,yaw+.95);
-    g.fillStyle='#bcfaff20';g.fill();
-    features.clearance_rays_8.forEach((v,i)=>{
-      const a=yaw+i*Math.PI/4, x=(me.x+Math.cos(a)*v)*s,z=(me.z+Math.sin(a)*v)*s;
-      line(ox,oz,x,z,'#cbf8ff55',.8);
-      dot(x,z,1.4,v<1?gold:'#b7e9ff');
-    });
     [forks[1],forks[0],chase].forEach((path,i)=>{
-      const color=['#2bbcff',cyan,red][i];
       g.beginPath();
       for (const [x,,z] of path) g.lineTo(x*s,z*s);
       g.strokeStyle='#000a';g.lineWidth=4;g.stroke();
       if (!i) g.setLineDash([3,3]);
-      g.strokeStyle=color;g.globalAlpha=.28;g.lineWidth=4.6;g.stroke();
-      g.globalAlpha=1;g.lineWidth=2;g.stroke();g.setLineDash([]);
-      for (let j=1;j<path.length;j++) {
-        const [x,y,z]=path[j], prev=path[j-1];
-        if (y-prev[1]>.4) dot(x*s,z*s,3.5,gold,false);
-      }
+      g.strokeStyle=['#2bbcff',cyan,red][i];g.lineWidth=2;g.stroke();g.setLineDash([]);
     });
-    dot(intercept[0]*s,intercept[2]*s,6+Math.sin(clock*6)*1.8,gold,false);
-    dot(intercept[0]*s,intercept[2]*s,1.8,gold);
+    dot(intercept[0]*s,intercept[2]*s,4.5,gold,false);
+    const x=me.x*s,z=me.z*s;
+    g.beginPath();g.moveTo(x,z);g.arc(x,z,30,yaw-.75,yaw+.75);g.fillStyle='#d6fbff33';g.fill();
     for(const a of [view.tagger,view.runner]) {
-      const color=a===view.runner?cyan:red, dx=a.x*s-ox,dz=a.z*s-oz;
-      // Someone outside the map waits on its edge, in the right direction.
-      const far=Math.max(Math.abs(dx),Math.abs(dz))/(HALF-9), x=ox+dx/Math.max(1,far), z=oz+dz/Math.max(1,far);
-      if(far<=1)line(x,z,x+.3*a.vx*s,z+.3*a.vz*s,'#fff',1.5);
-      dot(x,z,6.5,'#07101d'); dot(x,z,5,color);
-      if(far>1) {
-        g.save();g.translate(x,z);g.rotate(Math.atan2(dz,dx));
-        g.beginPath();g.moveTo(9,0);g.lineTo(5,-4);g.lineTo(5,4);g.fillStyle=color;g.fill();g.restore();
-      }
-      if (a===me) {
-        dot(x,z,8,'#fff',false);
-        g.save();g.translate(x,z);g.rotate(yaw);
-        g.beginPath();g.moveTo(15,0);g.lineTo(10,-3.6);g.lineTo(10,3.6);g.fillStyle='#fff';g.fill();g.restore();
-      }
+      const color=a===view.runner?cyan:red;
+      if(a!==me){dot(a.x*s,a.z*s,6,'#07101d');dot(a.x*s,a.z*s,4.6,color);continue;}
+      // You are the arrow.
+      g.save();g.translate(x,z);g.rotate(yaw);
+      g.beginPath();g.moveTo(9,0);g.lineTo(-6,-6);g.lineTo(-3,0);g.lineTo(-6,6);g.closePath();
+      g.lineWidth=3;g.strokeStyle='#07101d';g.stroke();g.fillStyle=color;g.fill();g.lineWidth=1;g.strokeStyle='#fff';g.stroke();g.restore();
     }
-    g.restore();
   }
 }

@@ -97,7 +97,7 @@ export class Hands {
   }
 
   draw(renderer,aspect,role,motion,baseFov) {
-    const {phase,run,slide,vault,dive,roll,air,lift,spring,wall,climb,ledge,eye,heave}=motion;
+    const {phase,run,slide,dash,hesi,slip,dive,roll,air,lift,spring,wall,climb,ledge,eye,heave}=motion;
     // An independent lens avoids fisheye stretch or pulsing when running.
     // Widen slightly at high settings, not in direct proportion to world FOV.
     // A tall phone screen needs a wider lens still, or the arms fill the middle of it.
@@ -110,17 +110,18 @@ export class Hands {
     this.materials.light.color.setHex(role==='runner'?0x5cf6ff:0xff6570);
     const fit=Math.min(1.14,aspect/1.55)*Math.tan(lens*Math.PI/360)/Math.tan(73*Math.PI/360);
     for (const {side:s,wrist,sleeve,palm,fingers} of this.arms) {
-      const swing=s*Math.sin(phase)*run*(1-slide)*(1-vault)*(1-dive);
+      const swing=s*Math.sin(phase)*run*(1-slide)*(1-.8*hesi)*(1+.35*dash)*(1-dive);
       // The hand beside a wall skims it. Both hands take the ledge and push down as the body rises.
       const skim=Math.max(0,s*wall)*(1-climb), rise=T.MathUtils.clamp((ledge-eye)*.42+.16,-.16,.14);
-      const plant=s===1?vault:0, reach=s===1?dive:dive*.38;
-      const float=air*(1-vault)*(1-dive)*(1-climb)*(1-Math.abs(wall)*.7);
-      const open=Math.max(plant,reach,slide*.72,float*(.46-.24*lift),skim*.95,climb*.62);
-      wrist.position.set(s*(.266-.026*swing-.116*reach-.075*plant+.018*slide+.022*float+.075*skim-.085*climb)*fit,
-        (-.223+.027*swing-.053*slide-.055*plant+.082*reach+roll*.09*s+.032*float+.028*lift*(1-climb)-.22*spring+.011*heave+.135*skim+(.06+rise)*climb)*drop,
-        -.394-.036*swing-.085*plant-.115*reach-.025*slide-.039*float-.11*skim-.10*climb);
-      sleeve.rotation.set(.7+.09*swing-.15*plant+.25*skim,.44*s*fit,.02,'YXZ');
-      palm.rotation.set(.27+.12*swing-.90*plant+.14*lift*(1-climb)-.23*reach+.05*slide+.55*skim-.55*climb,.28-.18*reach-.2*skim,-.80+.64*open-.75*skim,'YXZ');
+      // A hesitation lifts both hands loose and wide. A dash drives the fists low and back. A slip throws the arms out.
+      const loose=Math.max(hesi,slip), reach=s===1?dive:dive*.38;
+      const float=air*(1-.6*dash)*(1-dive)*(1-climb)*(1-Math.abs(wall)*.7);
+      const open=Math.max(.7*loose,reach,slide*.72,float*(.46-.24*lift),skim*.95,climb*.62);
+      wrist.position.set(s*(.266-.026*swing-.116*reach+.05*loose-.018*dash+.018*slide+.022*float+.075*skim-.085*climb)*fit,
+        (-.223+.027*swing-.053*slide+.05*loose-.035*dash+.082*reach+roll*.09*s+.032*float+.028*lift*(1-climb)-.22*spring+.011*heave+.135*skim+(.06+rise)*climb)*drop,
+        -.394-.036*swing-.03*loose+.05*dash-.115*reach-.025*slide-.039*float-.11*skim-.10*climb);
+      sleeve.rotation.set(.7+.09*swing+.12*loose+.25*skim,.44*s*fit,.02,'YXZ');
+      palm.rotation.set(.27+.12*swing-.30*loose+.14*dash+.14*lift*(1-climb)-.23*reach+.05*slide+.55*skim-.55*climb,.28-.18*reach-.2*skim,-.80+.64*open-.75*skim,'YXZ');
       for (let k=0;k<fingers.length;k++) {
         const f=fingers[k];
         if (k===4) f.root.rotation.y=.64+.29*open;

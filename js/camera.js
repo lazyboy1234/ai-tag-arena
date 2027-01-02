@@ -15,7 +15,7 @@ export const MODES=['first_person','chase','overhead'];
 export const VIEWS=['First person','Chase cam','Overhead'];
 
 export function motion() {
-  return {rush:0,wall:0,climb:0,ledge:0,slide:0,vault:0,dive:0,roll:0,phase:0,run:0,eye:1.62,bob:0,air:0,lift:0,
+  return {rush:0,wall:0,climb:0,ledge:0,slide:0,dash:0,hesi:0,slip:0,dive:0,roll:0,phase:0,run:0,eye:1.62,bob:0,air:0,lift:0,
     spring:0,velocity:0,prevY:0,prevVy:0,jump:0,kick:0,tired:0,breath:0,heave:0};
 }
 
@@ -33,17 +33,21 @@ export function animate(m,a,strafe,dt,turn=0,yaw=a.yaw) {
   if(climbing)m.ledge=a.handY-a.y;
   m.run=ease(m.run,clamp(speed/7.2,0,1),14,dt);
   m.slide=ease(m.slide,Number(a.pose===4),a.pose===4?32:17,dt);
-  m.vault=ease(m.vault,Number(a.pose===3),17,dt);
+  m.dash=ease(m.dash,Number(a.pose===3),a.pose===3?30:8,dt);
+  m.hesi=ease(m.hesi,Number(a.pose===1),a.pose===1?30:14,dt);
+  m.slip=ease(m.slip,a.slip,a.slip?20:8,dt);
   m.dive=ease(m.dive,Number(a.pose===5),22,dt);
-  const cut=a.pose===2?Math.sign(a.bank || strafe):strafe*m.run;
-  const bank=clamp(-1.5*cut-4*a.bank-.35*turn,-1.5,1.5);
+  // In a hesi split the view tips with the body: one way on the fake, the other way on the burst.
+  const split=a.pose===1 || a.pose===2,sway=(a.vz*Math.cos(yaw)-a.vx*Math.sin(yaw))/3;
+  const cut=split?2.4*clamp(sway,-1,1):strafe*m.run;
+  const bank=clamp(-1.5*cut-4*a.bank-.35*turn,split?-3.6:-1.5,split?3.6:1.5)+3.5*m.slip*Math.sin(m.phase*1.7);
   m.roll=ease(m.roll,RAD*(lerp(bank*(1-Math.abs(m.wall)),6,m.slide)+13*m.wall),onWall?11:18,dt);
   const airborne=a.y>a.surface+.006;
   m.air=ease(m.air,Number(airborne),19,dt);
   m.lift=ease(m.lift,clamp(a.vy/6.26,-1,1),18,dt);
   const launch=a.vy>5 && m.prevVy<=0;
   m.jump=launch?1:Math.max(0,m.jump-dt*3.7);
-  m.kick=ease(m.kick,2*m.run+7*m.rush+3*m.slide+3*m.jump+2*m.dive,launch?60:10,dt);
+  m.kick=ease(m.kick,2*m.run+7*m.rush+3*m.slide+3*m.jump+2*m.dive+5*m.dash-5*m.hesi,launch?60:a.pose===3?22:10,dt);
 
   // Only a velocity discontinuity at real contact can compress the spring.
   if (!airborne && m.prevVy<-1.6 && a.vy===0) m.velocity-=Math.min(6.2,-m.prevVy*.62);
@@ -57,10 +61,10 @@ export function animate(m,a,strafe,dt,turn=0,yaw=a.yaw) {
   if (rise>.17 && a.vy===0) m.spring-=Math.min(.31,rise-.1);
   m.prevY=a.y; m.prevVy=a.vy;
   m.bob=.024*m.run*Math.sin(m.phase*2)*(1-m.slide)*Math.max(1-m.air,Math.abs(m.wall))*(1-m.dive)+m.spring+.013*m.heave;
-  m.eye=1.62-.94*m.slide+.08*m.vault-.76*m.dive+m.bob;
+  m.eye=1.62-.94*m.slide-.10*m.dash-.17*m.hesi-.14*m.slip-.76*m.dive+m.bob;
 }
 
-const BODY_KEYS=['rush','wall','climb','ledge','slide','vault','dive','roll','phase','run','eye','air','lift','spring','kick','heave'];
+const BODY_KEYS=['rush','wall','climb','ledge','slide','dash','hesi','slip','dive','roll','phase','run','eye','air','lift','spring','kick','heave'];
 const ACTOR_KEYS=['x','y','z','vx','vy','vz','yaw','bank','surface','landing','handX','handY','handZ','flow'];
 export function interpolate(shot,alpha) {
   const {view,prevView,renderView,body,prevBody,display,look}=shot;
@@ -68,7 +72,7 @@ export function interpolate(shot,alpha) {
     const a=prevView[role],b=view[role],out=renderView[role];
     // The motor stores continuous (unwrapped) yaw.
     for(const key of ACTOR_KEYS) out[key]=lerp(a[key],b[key],alpha);
-    out.pose=b.pose;out.stamina=b.stamina;out.winded=b.winded;
+    out.pose=b.pose;out.stamina=b.stamina;out.winded=b.winded;out.slip=b.slip;
   }
   for(const key of BODY_KEYS) display[key]=lerp(prevBody[key],body[key],alpha);
   // Only fixed-step keyboard/AI heading and the Q glance are interpolated.
@@ -174,7 +178,7 @@ export class Court extends ArenaRenderer {
       // Portrait menus reserve a shallow, full-width strip above the controls.
       const banner=innerWidth<=760 && height>620;
       if(banner)c.setViewOffset(innerWidth,height,0,(height-Math.min(210,height*.22))*.5,innerWidth,height);
-      const distance=size*Math.max(height<900?5.15:4.82,4.56*height/Math.max(width,200),
+      const distance=size*Math.max(height<900?4.4:4.12,3.9*height/Math.max(width,200),
         banner?2.92*height/Math.min(210,height*.22):0);
       c.far=Math.max(140,distance+size*3);
       c.position.set(Math.sin(angle)*.78,.625,Math.cos(angle)*.78).multiplyScalar(distance);

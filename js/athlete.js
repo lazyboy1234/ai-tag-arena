@@ -120,8 +120,8 @@ function swing(u, j) {
   return (2 * t3 - 3 * t2 + 1) * b[j] + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * c[j] + (t3 - t2) * m1;
 }
 
-const POSE = { FEINT: 1, CUT: 2, VAULT: 3, SLIDE: 4, DIVE: 5, RECOVER: 6, AIR: 7, WALL: 8, CLIMB: 9 };
-const LAYERS = [POSE.FEINT, POSE.CUT, POSE.AIR, POSE.VAULT, POSE.SLIDE, POSE.RECOVER, POSE.DIVE, POSE.WALL, POSE.CLIMB];
+const POSE = { FEINT: 1, CUT: 2, DASH: 3, SLIDE: 4, DIVE: 5, RECOVER: 6, AIR: 7, WALL: 8, CLIMB: 9 };
+const LAYERS = [POSE.FEINT, POSE.CUT, POSE.AIR, POSE.DASH, POSE.SLIDE, POSE.RECOVER, POSE.DIVE, POSE.WALL, POSE.CLIMB];
 const RATE = { 1: 5.5, 2: 5.5, 3: 5, 4: 4.6, 5: 5.6, 6: 3.6, 7: 4.5, 8: 6, 9: 7 };
 
 export class Rig {
@@ -148,9 +148,9 @@ export class Rig {
     this.puff = new Spring(1.6, 1);
     this.weight = Object.fromEntries(LAYERS.map((k) => [k, new Spring(RATE[k], 1)]));
     this.since = Object.fromEntries(LAYERS.map((k) => [k, 0]));
-    this.land = 9; this.impact = 0; this.pose = 0; this.side = 1; this.vaultSide = 1; this.wallSide = 1;
+    this.land = 9; this.impact = 0; this.pose = 0; this.side = 1; this.wallSide = 1;
     this.bends = Array.from({ length: 4 }, () => ({ dir: null }));
-    this.lean = new Spring(5, 1);
+    this.lean = new Spring(5, 1); this.skid = new Spring(5, 1);
     this.ankles = SIDES.map(() => new Limit()); this.wrists = SIDES.map(() => new Limit());
     this.grab = SIDES.map(() => new Spring(3.6, 1));
     this.legs = SIDES.map(() => ({ planted: false, ball: null, yaw: 0, off: null }));
@@ -182,13 +182,14 @@ export class Rig {
     const level = this.level.to([airborne ? s.surface : s.y], dt)[0];
     if (s.pose !== this.pose) {
       if (this.since[s.pose] !== undefined) this.since[s.pose] = 0;
-      if (s.pose === POSE.FEINT || s.pose === POSE.CUT) this.side = Math.sign(local([s.vx, 0, s.vz])[0] + roll) || 1;
-      if (s.pose === POSE.VAULT) this.vaultSide = local([s.handX - s.x, 0, s.handZ - s.z])[0] >= 0 ? 1 : -1;
       this.pose = s.pose;
     }
     const face = local([-s.handX, 0, -s.handZ]);   // toward the wall, on poses 8 and 9
     if (s.pose === POSE.WALL) this.wallSide = Math.sign(face[0]) || 1;
-    const lean = this.lean.to([this.side], dt)[0];
+    // A fake leans the way the body drifts, and flips over when it bursts out the other side.
+    const drift = local([s.vx, 0, s.vz])[0];
+    if ((s.pose === POSE.FEINT || s.pose === POSE.CUT) && Math.abs(drift + roll) > 0.3) this.side = Math.sign(drift + roll);
+    const lean = this.lean.to([this.side], dt)[0], skid = this.skid.to([s.slip || 0], dt)[0];
     if (s.landing > 0 && !this.landed) { this.land = 0; this.impact = 1; }
     this.landed = s.landing > 0;
     this.land += dt;
@@ -196,10 +197,10 @@ export class Rig {
     let still = 1;
     for (const k of LAYERS) {
       this.since[k] += dt;
-      const on = s.pose === k && !(k === POSE.AIR && !airborne);
+      const on = (s.pose === k || (k === POSE.AIR && s.pose === POSE.DASH)) && !(k === POSE.AIR && !airborne);
       weight[k] = clamp(this.weight[k].to([on ? 1 : 0], dt)[0], 0, 1);
     }
-    const free = weight[POSE.VAULT] + weight[POSE.SLIDE] + weight[POSE.DIVE] + weight[POSE.RECOVER] + weight[POSE.AIR]
+    const free = weight[POSE.SLIDE] + weight[POSE.DIVE] + weight[POSE.RECOVER] + weight[POSE.AIR]
       + weight[POSE.WALL] + weight[POSE.CLIMB];
     still = 1 - clamp(free, 0, 1);
 
@@ -237,9 +238,15 @@ export class Rig {
       const w = weight[k], t = this.since[k];
       if (w < 1e-3) continue;
       if (k === POSE.FEINT || k === POSE.CUT) {
-        const g = k === POSE.FEINT ? 1 : 0.7;
+        const g = (k === POSE.FEINT ? 1 : 0.7) * (this.role === 'runner' ? 1.7 : 1);
         body.hip[1] -= w * 0.135 * g; body.pitch += w * 0.20 * g; body.roll += w * 0.13 * lean * g;
         body.turn += w * 0.35 * lean * g; body.hip[0] += w * 0.05 * lean;
+        continue;
+      }
+      if (k === POSE.DASH) {
+        // Head down, hips low, arms driving.
+        body.hip[1] -= w * 0.07; body.pitch += w * 0.34; body.twist *= 1 + 0.5 * w;
+        for (const arm of arms) arm.flex += w * 0.25;
         continue;
       }
       if (k === POSE.AIR) {
@@ -277,21 +284,6 @@ export class Rig {
           poles: SIDES.map((side) => [side * 0.8, -0.6, -0.3]),
           knees: SIDES.map((side) => [side * 0.5, 0.4, 0.9]),
         }]);
-      } else if (k === POSE.VAULT) {
-        const hs = this.vaultSide, top = s.handY - s.y;
-        const hand = local(sub([s.handX, s.handY, s.handZ], pos));
-        const near = ease((1.15 - Math.hypot(hand[0], hand[2])) / 0.55) * ease(t / 0.10);
-        const hip = clamp(Math.max(top + 0.40, 0.42 + 0.35 * (1 - ease(t / 0.2))), 0.40, 0.95);
-        const reach = [hs * 0.30, clamp(top + 0.03, hip - 0.35, hip + 0.4), clamp(hand[2], -0.35, 0.55)];
-        goals.push([w, {
-          hip: [-hs * 0.10, hip, 0], pitch: 0.80, roll: hs * 0.40, yaw: -hs * 0.22,
-          feet: SIDES.map((side) => (side === hs
-            ? [-hs * 0.16, hip - 0.13, 0.30, 0.5] : [-hs * 0.42, hip - 0.02, 0.10, 0.7])),
-          hands: SIDES.map((side) => (side === hs
-            ? mix3([hs * 0.34, hip + 0.18, 0.48], reach, near) : [-hs * 0.50, hip + 0.50, -0.12])),
-          poles: SIDES.map((side) => [side * 0.8, 0.1, -0.5]),
-          knees: SIDES.map(() => [-hs * 0.25, 0.75, 0.65]),
-        }]);
       } else if (k === POSE.SLIDE) {
         goals.push([w, {
           hip: [0, 0.245, 0.10], pitch: -0.92, roll: 0.10, yaw: 0.12,
@@ -322,6 +314,12 @@ export class Rig {
           knees: SIDES.map((side) => [side * 0.25, -0.4 + 0.6 * up, 0.9]),
         }]);
       }
+    }
+
+    // Feet gone: weight back, knees bent, arms thrown out for balance.
+    if (skid > 1e-3) {
+      body.hip[1] -= 0.15 * skid; body.pitch -= 0.42 * skid; body.roll += 0.22 * skid * Math.sin(this.clock * 12);
+      for (const arm of arms) { arm.out += 0.75 * skid; arm.flex -= 0.6 * skid; }
     }
 
     // Tagger reaches with the near hand when the gap closes.

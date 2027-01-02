@@ -15,19 +15,19 @@ const arenas=[
   ['mega_chase','Mega Chase','54 m'], ['rooftop_park','Rooftop Park','56 m'], ['pro_compound','Pro Compound','52 m']
 ];
 const roles=[
-  ['runner','Runner','Last 30 seconds. Running burns stamina, so rest when clear. Cyan paths lead out.'],
-  ['tagger','Tagger','Tag them in 30 seconds. Strike when their stamina runs out. Red is the fastest path.'],
+  ['runner','Runner','Last 30 seconds. Hesi split when they get close, dash to pull away, and save stamina when clear.'],
+  ['tagger','Tagger','Tag them in 30 seconds. If they slow down in front of you, ease off or you will slip.'],
   ['watch','Watch AI vs AI','Watch both agents play the selected level.']
 ];
-// Measured with stamina over 360 rounds a side. `time` is mean seconds: how soon the tagger catches practice runners, how long the runner lasts.
+// Measured with the hesi split and dash over 360 rounds a side (600 for the last level). `time` is mean seconds: how soon the tagger catches practice runners, how long the runner lasts.
 // `dodges`: this runner looks half a second ahead when a tag is about to land and picks the best way out.
 // `caught` is the share of those rounds that ended in a tag, `hours` the play time each side was trained on.
 const levels=[
-  {id:'1',name:'Rookie',heat:{tagger:4,runner:0},hours:{tagger:137,runner:137},time:{tagger:22,runner:11},caught:{tagger:60,runner:100}},
-  {id:'2',name:'Chaser',heat:{tagger:2.5,runner:0},hours:{tagger:137,runner:580},time:{tagger:16,runner:15},caught:{tagger:80,runner:93}},
-  {id:'3',name:'Hunter',heat:{tagger:2.5,runner:1.5},hours:{tagger:580,runner:990},time:{tagger:10,runner:20},caught:{tagger:97,runner:77}},
-  {id:'4',name:'Expert',heat:{tagger:0,runner:0},hours:{tagger:990,runner:990},time:{tagger:8,runner:27},caught:{tagger:98,runner:33}},
-  {id:'5',name:'Final',heat:{tagger:0,runner:.35},dodges:true,hours:{tagger:10550,runner:17560},time:{tagger:6,runner:30},caught:{tagger:99,runner:1}}
+  {id:'1',name:'Rookie',heat:{tagger:4,runner:0},hours:{tagger:137,runner:137},time:{tagger:22,runner:12},caught:{tagger:59,runner:99}},
+  {id:'2',name:'Chaser',heat:{tagger:2.5,runner:0},hours:{tagger:137,runner:580},time:{tagger:16,runner:14},caught:{tagger:81,runner:94}},
+  {id:'3',name:'Hunter',heat:{tagger:2.5,runner:1.5},hours:{tagger:580,runner:990},time:{tagger:10,runner:18},caught:{tagger:97,runner:87}},
+  {id:'4',name:'Expert',heat:{tagger:0,runner:0},hours:{tagger:990,runner:990},time:{tagger:8,runner:27},caught:{tagger:99,runner:33}},
+  {id:'5',name:'Final',heat:{tagger:0,runner:.35},dodges:true,hours:{tagger:12840,runner:20820},time:{tagger:6,runner:30},caught:{tagger:99,runner:2}}
 ];
 const facts=level=>{
   if(state.role==='watch')return ['','Trained on '+level.hours.tagger.toLocaleString('en-US')+' hours of play.'];
@@ -50,6 +50,7 @@ const level=()=>levels[state.level].id;
 const bot=()=>{const {id,heat,dodges}=levels[state.level];return {file:id,heat,dodges};};
 const mode=()=>roles.find(r=>r[0]===state.role);
 const digits=t=>t.toFixed(2).padStart(5,'0');
+const left=tick=>((LIMIT-tick)/HZ).toFixed(1);
 const clamp=(a,lo,hi)=>Math.max(lo,Math.min(a,hi));
 const delta=angle=>Math.atan2(Math.sin(angle),Math.cos(angle));
 
@@ -80,8 +81,7 @@ function menuText() {
   const {name}=levels[state.level],[,explanation]=facts(levels[state.level]);
   show('intel','Level '+(state.level+1)+' / '+name);
   show('explain',explanation);
-  show('tally',state.role==='watch'?'AI vs AI':wins.filter(Boolean).length+' / 5');
-  show('tally-label',state.role==='watch'?'Both agents':state.role+' wins');
+  controls();
   select('modes',roles,roles.indexOf(mode()),r=>r[1],r=>state.role=r[0]);
   select('arenas',arenas,state.arena,a=>'<span>'+a[1]+'</span><small>'+a[2]+'</small>',(_,i)=>state.arena=i);
   select('levels',levels,state.level,(level,i)=>{
@@ -90,6 +90,13 @@ function menuText() {
   show('cleared',state.role==='watch'?'AI vs AI':wins.filter(Boolean).length+' / 5 beaten');
   show('objective',mode()[2]);show('size',arenas[state.arena][2]);show('court',arenas[state.arena][1]);
   startLabel();
+}
+// What each key does for this role, on the menu and the pause screen.
+const split=()=>state.role==='tagger'?['Juke','Dive']:['Hesi split','Dash'];
+function controls() {
+  const [e,f]=split(),list=state.role==='watch'?[['V','Camera'],['P','Pause']]:
+    [['WASD','Run'],['Space','Jump'],['Shift','Slide'],['E',e],['F',f],['Q','Look back'],['V','Camera'],['R','Restart']];
+  for(const el of document.querySelectorAll('.controls'))el.innerHTML=list.map(([k,what])=>'<span><kbd>'+k+'</kbd>'+what+'</span>').join('');
 }
 function startLabel() {
   $('start').innerHTML=(state.role==='watch'?'Watch round':'Play Level '+(state.level+1))+' <kbd>Enter</kbd>';
@@ -195,8 +202,15 @@ function prepare(menu) {
     court.setInset(menuInset());
   } else {
     court.setInset(0);
-    show('fps','·· FPS');show('ms','');
-    show('badge','Level '+(state.level+1));show('role',human || 'AI vs AI');
+    show('fps','');show('ms','');
+    show('badge','Level '+(state.level+1)+' '+levels[state.level].name);show('role',human==='runner'?'You run':human?'You chase':'AI vs AI');
+    const words=split();
+    for(const m of moves) {
+      m.peak=1;m.state='';
+      const name=m.el.dataset.code==='KeyE'?words[0]:m.el.dataset.code==='KeyF'?words[1]:'';
+      if(name)m.el.children[1].textContent=name;
+    }
+    $('call').textContent='';$('timer').dataset.end='false';
     $('swipe').hidden=false;
   }
 }
@@ -243,8 +257,18 @@ function finish() {
   show('end-level',arenas[state.arena][1]+' / Level '+(state.level+1)+' / '+levels[state.level].name);
   show('result',(!match.human ? (match.tagged?'Tagger wins':'Runner wins') :
     state.role==='runner'?(win?'You escaped':'Tagged!'):(win?'You caught them':'They escaped')));
-  const note=win?(saved?'Level beaten':'Level beaten this session'):mode()[1];
-  show('result-detail',digits(match.time)+' s · '+note);
+  // Three numbers, then the one thing to try next.
+  const chasing=match.human==='tagger',slips=match.breaks,key='parkour-best-'+[arena(),state.role,level()].join('-');
+  const before=Number(read(key)),counts=match.human && (!chasing || win);
+  const best=counts?(before>0?(chasing?Math.min:Math.max)(before,match.time):match.time):before;
+  if(counts && best!==before)save(key,best.toFixed(2));
+  show('time-label',!match.human?'Time':chasing?(win?'Caught in':'Time'):'You lasted');
+  show('slips-label',chasing?'You slipped':'Tagger slipped');
+  show('end-time',match.time.toFixed(1)+' s');show('end-slips',slips+(slips===1?' time':' times'));
+  $('end-best').parentElement.hidden=!match.human;show('end-best',best>0?best.toFixed(1)+' s':'None yet');
+  show('result-detail',win?(saved?'Level beaten.':'Level beaten this session.'):!match.human?'':
+    chasing?(slips?'Ease off as you get close. Rush in and the runner makes you slip.':'Cut across their path, then '+(touchUI.matches?'tap Dive.':'press F to dive.')):
+    slips?'After a slip, run away from the tagger, not past them.':(touchUI.matches?'Tap Split':'Press E')+' when it turns gold. A rushing tagger slips.');
   $('next').hidden=(!win && !!match.human) || state.level===levels.length-1;
   $('again').innerHTML=(match.human?'Play again':'Watch again')+' <kbd>Space</kbd>';
 }
@@ -274,9 +298,9 @@ const actions={Space:'vault',KeyC:'slide',ShiftLeft:'slide',ShiftRight:'slide',K
 function press(k) {
   keys.add(k);
   if(actions[k])queue.set(actions[k],k==='Space'?1:9);
-  // A juke or a dive needs breath. Shake the bar instead of doing nothing.
-  if((k==='KeyE' || k==='KeyF') && match.human && shot.view[match.human].winded)
-    $('gauge').animate([0,-7,7,-4,4,0].map(x=>({transform:getComputedStyle($('gauge')).transform+' translateX('+x+'px)'})),220);
+  // These moves need breath. Shake the bar instead of doing nothing. A hesi split works without any.
+  if((k==='KeyF' || k==='KeyE' && match?.human==='tagger') && match.human && shot.view[match.human].winded)
+    $('gauge').animate([0,-7,7,-4,4,0].map(x=>({transform:'translateX('+x+'px)'})),220);
 }
 const touch=touchControls(stage,(x,y)=>{if(canLook())turn(x*2.2,y*2.2);},press,k=>keys.delete(k));
 addEventListener('keydown',e=>{
@@ -347,7 +371,6 @@ function control(view) {
     if (ticks<=1) queue.delete(move); else queue.set(move,ticks-1);
   }
   for (const [code,move] of actionKeys) if (keys.has(code)) input[move]=true;
-  if (match.human!=='tagger') input.dive=false;
   return input;
 }
 
@@ -357,6 +380,11 @@ function tick(menu) {
   const input=menu?null:control(v);
   const act=match.step(input);
   if(act)recorder.push(act,look.yaw,look.pitch,match.cur);
+  for(const e of match.events)if(!menu && e.type==='slip'){
+    call(match.human==='tagger'?'You slipped':'Tagger slipped');
+    // A split that works gives the runner some breath back.
+    if(match.human==='runner')$('gauge').animate([{boxShadow:'0 0 0 4px #7df2a0'},{boxShadow:'0 0 0 14px #7df2a000'}],600);
+  }
   match.events.length=0;
   shot.prevView=v;
   shot.view=match.view(1);
@@ -379,15 +407,16 @@ function threat(v,words) {
   const side=Math.sin(angle), front=Math.cos(angle);
   if(words) {
     const behind=front<-.27, dir=Math.abs(side)<.20?'':side>0?'right':'left';
-    const label=(behind?'behind ':'')+dir;
-    const text=shot.plan.features.straight_dist.toFixed(1)+' m '+label.trim()+(other.winded?', winded':'');
+    const label=behind?'Behind '+dir:dir==='right'?'Right':'Left',gap=shot.plan.features.straight_dist;
+    const text=label.trim()+' '+gap.toFixed(gap<10?1:0)+' m'+(other.winded?', winded':'');
     if(threatText.textContent!==text)threatText.textContent=text;
   }
   const x=court.width/2,y=court.height/2;
-  if(touchUI.matches) {point(x,court.height<500?y*.32:y*1.32,angle,-26);return;}
-  const w=x-144,h=y-155;
+  if(touchUI.matches) {point(x,y*.64,angle);return;}
+  const w=x-130,h=y-215;
   const radius=Math.min(Math.max(12,w)/Math.max(.01,Math.abs(side)),Math.max(12,h)/Math.max(.01,Math.abs(front)));
-  point(x+side*radius,Math.max(y-front*radius, Math.abs(side)>.6 ? Math.min(400,y) : 85),angle,-(31+side*side*69));
+  // Clear of the map and the clock above, and of the move bar below.
+  point(x+side*radius,Math.max(y-front*radius, Math.abs(side)>.6 ? Math.min(340,y) : 130),angle);
 }
 // The other athlete's stamina floats over their head.
 const foe=$('foe'),foeFill=foe.firstElementChild,spot={x:0,y:0,away:0};
@@ -402,12 +431,39 @@ function rival(v,words) {
   foe.dataset.gas=gasState(a);foeFill.style.transform='scaleX('+a.stamina.toFixed(3)+')';
 }
 // Moves finished layers only. Nothing is laid out or painted again.
-function point(x,y,angle,offset) {
+function point(x,y,angle) {
   threatBox.style.transform='translate('+x.toFixed(1)+'px,'+y.toFixed(1)+'px) translate(-50%,-50%)';
-  threatArrow.style.transform='translate(-50%,-50%) rotate('+angle.toFixed(3)+'rad) translateY('+offset.toFixed(1)+'px)';
+  threatArrow.style.transform='rotate('+angle.toFixed(3)+'rad)';
 }
 
-const poses=['Run','Hesi','Cut','Vault','Slide','Dive','Recover','Land','Wall run','Climb'];
+// The four moves in the bar. Each fills back up as it gets ready and lights up while it runs or when it is the move to make.
+const moves=[...document.querySelectorAll('#moves button')].filter(el=>el.dataset.code!=='KeyQ').map(el=>({el,fill:el.lastElementChild,peak:1,state:'',at:-1}));
+const during={Space:[7,8,9],KeyC:[4],KeyE:[1,2],KeyF:[3,5]};
+// A tagger this close and closing this fast cannot stop: the moment to split.
+function bite(v) {
+  const {tagger:t,runner:r}=v,dx=r.x-t.x,dz=r.z-t.z,d=Math.hypot(dx,dz);
+  return d<4.8 && d>1.9 && Math.abs(r.y-t.y)<1.1 && (t.vx*dx+t.vz*dz)/d>5.2;
+}
+function bar(v) {
+  const me=v[shot.role],cool=match.cooldown(shot.role),free=!me.pose && !me.winded;
+  const hot=match.human==='runner'?!me.pose && me.y<=me.surface+.006 && cool<=0 && bite(v) && 'KeyE':match.human==='tagger' && free && cool<=0 && match.distance<2.6 && 'KeyF';
+  for(const m of moves) {
+    const {code}=m.el.dataset,on=during[code].includes(me.pose) && !(code==='Space' && me.pose===7 && me.y<=me.surface+.006);
+    const wait=code==='Space'?0:cool,tired=me.winded && (code==='KeyF' || code==='KeyE' && shot.role==='tagger');
+    if(wait>m.peak || wait<=0)m.peak=Math.max(1,wait);
+    const now=on?'on':wait>0||tired?'wait':hot===code?'hot':'ready';
+    if(m.state!==now)m.el.dataset.state=m.state=now;
+    const at=tired?0:1-wait/m.peak;
+    if(m.at!==at){m.at=at;m.fill.style.transform='scaleX('+at.toFixed(3)+')';}
+  }
+  return hot;
+}
+function call(text) {
+  const el=$('call');el.textContent=text;
+  el.getAnimations().forEach(a=>a.cancel());
+  el.animate([{opacity:0,transform:'translateX(-50%) scale(1.35)'},{opacity:1,transform:'translateX(-50%) scale(1)',offset:.12},
+    {opacity:1,transform:'translateX(-50%) scale(1)',offset:.75},{opacity:0,transform:'translateX(-50%) translateY(-12px)'}],{duration:1100,easing:'ease-out'});
+}
 let frameCount=0,fpsStart=0;
 function frameRate() {
   const now=performance.now();
@@ -429,10 +485,11 @@ function hud(v) {
   if(!words)return;
   shot.hudTick=match.tick;shot.hudMode=shot.mode;
   const {tier,features:f,me}=shot.plan;
-  show('clock',digits(match.time)); $('progress').style.transform='scaleX('+match.tick/LIMIT+')';
-  show('path',f.path_dist.toFixed(1)+' m');show('gap',f.straight_dist.toFixed(1)+' m');
+  show('clock',left(match.tick)); $('progress').style.transform='scaleX('+(1-match.tick/LIMIT).toFixed(4)+')';
+  if(match.tick>LIMIT-5*HZ)$('timer').dataset.end='true';
+  show('path',f.path_dist.toFixed(0)+' m');show('gap',f.straight_dist.toFixed(1)+' m');
   show('tier',tier);
-  show('move',me.pose===7 && me.y>me.surface+.006?'Jump':!me.pose && Math.hypot(me.vx,me.vz)<.4?'Ready':poses[me.pose]);
+  const hot=bar(v);
   const speed=Math.hypot(me.vx,me.vz);
   show('speed',speed.toFixed(1));
   const {stamina,winded}=v[shot.role];
@@ -444,7 +501,6 @@ function hud(v) {
   lockHint();
   let prompt=match.human && winded?(speed<.4?'Catching your breath':'Winded  /  Stop to recover'):'';
   if (match.human && !winded && !me.pose && match.cooldown(match.human)<=0) {
-    if (match.human==='tagger' && f.straight_dist<2.6) prompt='F  /  Dive';
     const dx=Math.cos(shot.look.yaw), dz=Math.sin(shot.look.yaw);
     for (const o of shot.planner.objects) {
       const up=o.y_top-me.y;
@@ -458,7 +514,8 @@ function hud(v) {
       if (o.hit(me.x,me.z,dx,dz)<2.5) prompt=o.slide_under?'Space  /  Hurdle     Shift  /  Slide':'Space  /  Jump onto '+o.kind.replace('stair_block','terrace');
     }
   }
-  show('tip',touchUI.matches?prompt.replace('Space  /  ','').replace('Shift  /  ','').replace('F  /  ',''):prompt);
+  if(hot)prompt=hot==='KeyF'?'F  /  Dive now':'E  /  Hesi split now';
+  show('tip',touchUI.matches?prompt.replace(/(Space|Shift|E|F)  \/  /g,''):prompt);
 }
 
 function frame(now) {
