@@ -47,7 +47,7 @@ let idle=0;
 const touchUI=matchMedia('(pointer:coarse)');
 const arena=()=>arenas[state.arena][0];
 const level=()=>levels[state.level].id;
-const bot=()=>{const {id,heat}=levels[state.level];return {file:id,heat};};
+const bot=()=>{const {id,heat,dodges}=levels[state.level];return {file:id,heat,dodges};};
 const mode=()=>roles.find(r=>r[0]===state.role);
 const digits=t=>t.toFixed(2).padStart(5,'0');
 const clamp=(a,lo,hi)=>Math.max(lo,Math.min(a,hi));
