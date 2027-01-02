@@ -10,7 +10,7 @@ export async function wake(level) {
       try {
         const r=await fetch(new URL('../brains/'+name+'.bin'+new URL(import.meta.url).search,import.meta.url));
         if(!r.ok)throw new Error(name+' returned '+r.status);
-        ready.set(name,brain(await r.arrayBuffer(),level.heat[role]));
+        ready.set(name,brain(await r.arrayBuffer(),level.heat[role],role==='runner'&&level.dodges?1:0));
       } finally {loading.delete(name);}
     })());
     return loading.get(name);

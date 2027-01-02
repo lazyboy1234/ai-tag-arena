@@ -10,11 +10,11 @@ function half(h) {
   scratch.setUint32(0, sign | power + 112 << 23 | rest << 13);
   return scratch.getFloat32(0);
 }
-export function brain(bytes, heat = 0) {
+export function brain(bytes, heat = 0, dodges = 0) {
   if (bytes.byteLength !== 2 * BRAIN) throw new RangeError('Bad brain file');
   const view = new DataView(bytes), data = Float32Array.from({ length: BRAIN }, (_, i) => half(view.getUint16(i * 2, true)));
   if (!data.every(Number.isFinite)) throw new TypeError('Bad brain file');
-  return { data, heat };
+  return { data, heat, dodges };
 }
 
 // `routes` is the court's deflated route file: a fetch body or plain bytes.
@@ -54,7 +54,7 @@ export async function environment(bytes, routes) {
       if (!b || loaded[i] === b.data) return;
       nets.set(b.data, i * BRAIN); loaded[i] = b.data;
     });
-    m.configure(...pair.map((b) => (b ? 1 : 0)), ...pair.map((b) => b?.heat ?? 0));
+    m.configure(...pair.map((b) => (b ? 1 : 0)), ...pair.map((b) => b?.heat ?? 0), pair[1]?.dodges ?? 0);
   }
   function start(x, z, rx, rz) {
     if (![x, z, rx, rz].every(Number.isFinite) || !m.legal_start(x, z) || !m.legal_start(rx, rz)
